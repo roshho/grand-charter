@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { reviewSchema } from '../backend/catalog/review.js';
+import { inferShape } from '../backend/catalog/shapes.js';
+import { compareSnapshots } from '../frontend/snapshot-diff.js';
+import { generateSql } from '../backend/query/translate.js';
+
+test('schema review flags invalid indexes and skips extension-owned enum removal candidates', () => {
+  const snapshot = {
+    types: [{ schema: 'public', name: 'extension_enum', kind: 'enum', labels: ['a'],
+      enumDependents: 0, extension: 'test_extension' }],
+    relations: [{ schema: 'public', name: 'projects', indexes: [
+      { name: 'incomplete_index', definition: 'CREATE INDEX incomplete_index ON public.projects (id)', valid: false },
+      { name: 'valid_index', valid: true }
+    ] }]
+  };
+  const findings = reviewSchema(snapshot, []);
+  assert.deepEqual(findings.map(finding => [finding.code, finding.objects[0].name]), [
+    ['invalid-index', 'incomplete_index']
+  ]);
+});
+
+test('JSON inference finds optional properties and unions without including sample values', () => {
+  const input = [JSON.parse('{"__proto__":true,"status":"private value","flags":[1,null]}'),
+    { status: 2, flags: ['hidden value'] }];
+  const actual = inferShape(input);
+  assert.deepEqual(actual, [{
+    type: 'object',
+    properties: [
+      { name: '__proto__', optional: true, variants: [{ type: 'boolean' }] },
+      { name: 'flags', optional: false, variants: [{
+        type: 'array', items: [{ type: 'null' }, { type: 'number' }, { type: 'string' }]
+      }] },
+      { name: 'status', optional: false, variants: [{ type: 'number' }, { type: 'string' }] }
+    ]
+  }]);
+  assert.ok(!JSON.stringify(actual).includes('private value'));
+});
+
+test('snapshot comparison detects changes by qualified object name and ignores JSON key order', () => {
+  const base = { formatVersion: 1, database: 'test', schemas: ['public'], types: [],
+    sequences: [], routines: [], extensions: [] };
+  const original = { ...base, capturedAt: '2025-01-01', relations: [
+    { name: 'accounts', schema: 'public', columns: ['id'] },
+    { name: 'projects', schema: 'public', columns: ['id'] },
+    { name: 'archived', schema: 'public', columns: ['id'] }
+  ] };
+  const current = { ...base, capturedAt: '2026-01-01', relations: [
+    { columns: ['id'], schema: 'public', name: 'accounts' },
+    { columns: ['id', 'title'], name: 'projects', schema: 'public' },
+    { name: 'accounts', schema: 'private', columns: ['id'] }
+  ] };
+  assert.deepEqual(compareSnapshots(original, current), [
+    { change: 'Changed', category: 'relations', name: 'public.projects', details: 'columns' },
+    { change: 'Added', category: 'relations', name: 'private.accounts', details: '' },
+    { change: 'Removed', category: 'relations', name: 'public.archived', details: '' }
+  ]);
+});
+
+test('text-to-SQL sends schema context and parses a structured AI Gateway response', async t => {
+  const originalKey = process.env.AI_GATEWAY_API_KEY;
+  const originalModel = process.env.AI_GATEWAY_MODEL;
+  process.env.AI_GATEWAY_API_KEY = 'test-key';
+  delete process.env.AI_GATEWAY_MODEL;
+  t.after(() => {
+    if (originalKey === undefined) delete process.env.AI_GATEWAY_API_KEY;
+    else process.env.AI_GATEWAY_API_KEY = originalKey;
+    if (originalModel === undefined) delete process.env.AI_GATEWAY_MODEL;
+    else process.env.AI_GATEWAY_MODEL = originalModel;
+  });
+  const expected = { sql: 'SELECT count(*) FROM public.accounts', note: 'Counts accounts.' };
+  let modelDraft = expected;
+  const gatewayFetch = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, 'https://ai-gateway.vercel.sh/v4/ai/language-model');
+    const headers = new Headers(options.headers);
+    assert.equal(headers.get('authorization'), 'Bearer test-key');
+    assert.equal(headers.get('ai-language-model-id'), process.env.AI_GATEWAY_MODEL || 'openai/gpt-4.1-mini');
+    const body = JSON.parse(options.body);
+    assert.equal(body.providerOptions.openai.store, false);
+    assert.equal(body.responseFormat.type, 'json');
+    assert.deepEqual(body.responseFormat.schema.required, ['sql', 'note']);
+    const user = body.prompt.find(message => message.role === 'user');
+    assert.deepEqual(JSON.parse(user.content[0].text), {
+      question: 'Count accounts.', schema: { relations: ['public.accounts (id integer)'] }
+    });
+    return Response.json({
+      content: [{ type: 'text', text: JSON.stringify(modelDraft) }],
+      finishReason: { unified: 'stop', raw: 'stop' },
+      usage: { inputTokens: { total: 12 }, outputTokens: { total: 8 } }
+    });
+  });
+  const metadata = { relations: ['public.accounts (id integer)'] };
+  assert.deepEqual(await generateSql('Count accounts.', metadata), expected);
+  process.env.AI_GATEWAY_MODEL = 'openai/gpt-4.1';
+  modelDraft = { sql: null, note: 'Invalid draft.' };
+  await assert.rejects(generateSql('Count accounts.', metadata), /valid SQL draft/);
+  gatewayFetch.mock.mockImplementationOnce(async () => Response.json({
+    error: { type: 'authentication_error', message: 'Invalid API key' }
+  }, { status: 401 }));
+  await assert.rejects(generateSql('Count accounts.', metadata), /AI Gateway rejected authentication.*AI_GATEWAY_API_KEY/);
+  gatewayFetch.mock.mockImplementationOnce(async () => Response.json({
+    error: { type: 'rate_limit_exceeded', message: 'Rate limit exceeded' }
+  }, { status: 429 }));
+  await assert.rejects(generateSql('Count accounts.', metadata), /AI Gateway returned HTTP 429/);
+});

@@ -1,0 +1,45 @@
+{% extends "workspace/base.html" %}
+{% load static %}
+
+{% block title %}{{ item.name }}{% endblock %}
+
+{% block content %}
+<section>
+  <nav aria-label="Shared folder path">
+    {% for folder in trail %}
+      {% if forloop.last %}
+        <span aria-current="page">{{ folder.name }}</span>
+      {% else %}
+        <a href="{% url 'guest-item' token folder.pk %}">{{ folder.name }}</a>
+        <span aria-hidden="true">/</span>
+      {% endif %}
+    {% endfor %}
+  </nav>
+  <h1>{{ item.name }}</h1>
+  {% if items %}
+    <div data-download-picker data-plan-url="{{ download_plan_url }}">
+      <input type="checkbox" hidden checked name="download-item" value="{{ item.pk }}">
+      <button type="button" data-download-selected>Download folder</button>
+      <span data-download-status aria-live="polite"></span>
+    </div>
+    <div data-download-picker data-plan-url="{{ download_plan_url }}">
+      <button type="button" data-download-selected disabled>Download selected</button>
+      <span data-download-status aria-live="polite"></span>
+      <ul>
+        {% for child in items %}
+          <li>
+            <input type="checkbox" aria-label="Select {{ child.name }}" name="download-item" value="{{ child.pk }}">
+            <a href="{% url 'guest-item' token child.pk %}">{{ child.name }}</a>
+          </li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% else %}
+    <p>This folder is empty.</p>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="{% static 'workspace/downloads.js' %}"></script>
+{% endblock %}

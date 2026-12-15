@@ -1,0 +1,65 @@
+x-app: &app
+  build: .
+  environment:
+    POSTGRES_HOST: db
+    POSTGRES_DB: filesystem
+    POSTGRES_USER: filesystem
+    POSTGRES_PASSWORD: local-filesystem
+    FILESYSTEM_DATA: /data
+    FILESYSTEM_MAX_UPLOAD_BYTES: ${FILESYSTEM_MAX_UPLOAD_BYTES:-}
+    FILESYSTEM_STAGING_BUDGET_BYTES: ${FILESYSTEM_STAGING_BUDGET_BYTES:-}
+  volumes:
+    - files:/data
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: filesystem
+      POSTGRES_USER: filesystem
+      POSTGRES_PASSWORD: local-filesystem
+    volumes:
+      - metadata:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U filesystem -d filesystem"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  web:
+    <<: *app
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    command:
+      - sh
+      - -ec
+      - |
+        python manage.py migrate --noinput
+        python manage.py seed_demo
+        python manage.py collectstatic --noinput
+        exec gunicorn filesystem.wsgi:application --bind 0.0.0.0:8000 --workers 2 --threads 4 --timeout 300
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://localhost:8000/health/', timeout=2)"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  indexer:
+    <<: *app
+    depends_on:
+      web:
+        condition: service_healthy
+    command: ["python", "manage.py", "index_files"]
+  collabora:
+    image: collabora/code:26.04.6.2.1
+    ports:
+      - "127.0.0.1:9980:9980"
+    environment:
+      aliasgroup1: http://web:8000
+      extra_params: --o:ssl.enable=false --o:ssl.termination=false
+    command: ["--o:net.content_security_policy=frame-ancestors http://localhost:8000 http://127.0.0.1:8000"]
+
+volumes:
+  metadata:
+  files:

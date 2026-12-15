@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PostgreSQL Schema Explorer</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead-inner">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand">Schema Explorer</span>
+      <span class="platform">PostgreSQL</span>
+    </div>
+  </header>
+  <main>
+    <section class="connection-card" aria-labelledby="connection-title">
+      <div class="connection-copy">
+        <h1 id="connection-title">Connect to PostgreSQL</h1>
+        <p>Enter a PostgreSQL URL to inspect the schema and sample JSON shapes.</p>
+      </div>
+      <form id="connection-form" method="post" autocomplete="off">
+        <label for="connection">Connection URL</label>
+        <div class="connection-fields">
+          <div class="secret-field">
+            <input id="connection" type="password" spellcheck="false" required
+              autocapitalize="none" placeholder="postgres://user:password@host:5432/database">
+            <button id="secret-toggle" type="button" class="text-button" aria-pressed="false">Show</button>
+          </div>
+          <button id="connect" class="primary" type="submit">Analyze schema</button>
+        </div>
+        <p id="connection-status" class="status" role="status" aria-live="polite" hidden></p>
+      </form>
+    </section>
+
+    <section id="workspace" aria-label="Database explorer" hidden>
+      <div class="workspace-heading">
+        <div>
+          <h2 id="database-title"></h2>
+          <p id="database-summary" class="muted"></p>
+        </div>
+        <div class="toolbar">
+          <label for="database" class="sr-only">Database</label>
+          <select id="database" title="Switch database"></select>
+          <button type="button" id="download" class="primary">Download JSON</button>
+        </div>
+      </div>
+      <p id="empty-database" class="callout" hidden></p>
+      <div class="tool-strip">
+        <nav id="tabs" aria-label="Schema explorer sections">
+          <button type="button" data-tab="relations" aria-pressed="true">Relations</button>
+          <button type="button" data-tab="relationships" aria-pressed="false">Foreign keys</button>
+          <button type="button" data-tab="graph" aria-pressed="false">Relationship graph</button>
+          <button type="button" data-tab="objects" aria-pressed="false">Types &amp; objects</button>
+          <button type="button" data-tab="interfaces" aria-pressed="false">Interfaces</button>
+          <button type="button" data-tab="review" aria-pressed="false">Schema review</button>
+          <button type="button" data-tab="query" aria-pressed="false">Text to SQL</button>
+          <button type="button" data-tab="compare" aria-pressed="false">Compare</button>
+        </nav>
+        <label for="schema-filter" class="sr-only">Filter by schema</label>
+        <select id="schema-filter"></select>
+      </div>
+
+      <section id="relations-panel" class="panel relation-layout" aria-label="Relations">
+        <aside class="relation-sidebar">
+          <label for="relation-search">Find a relation</label>
+          <input id="relation-search" type="search" placeholder="Search names or columns">
+          <div id="relation-list" class="relation-list"></div>
+        </aside>
+        <div id="relation-detail" class="panel-content"></div>
+      </section>
+      <section id="relationships-panel" class="panel panel-content" hidden></section>
+      <section id="graph-panel" class="panel panel-content" aria-labelledby="graph-title" hidden>
+        <h3 id="graph-title">Relationship graph</h3>
+        <div class="graph-controls">
+          <div>
+            <label for="graph-search">Find a relation</label>
+            <input id="graph-search" type="search" placeholder="Search schema or relation">
+          </div>
+          <div>
+            <label for="graph-relation">Focus on a relation</label>
+            <select id="graph-relation"></select>
+          </div>
+          <div class="graph-modes" role="group" aria-label="Graph view">
+            <button id="graph-focus" type="button" aria-pressed="true">Focused table</button>
+            <button id="graph-overview" type="button" aria-pressed="false">Schema overview</button>
+          </div>
+          <button id="graph-suggest" type="button" hidden>Suggest joins</button>
+        </div>
+        <p id="graph-status" class="muted status" role="status"></p>
+        <div class="graph-viewport" role="region" aria-label="Relationship diagram" tabindex="0" hidden>
+          <div id="graph-canvas" class="graph-canvas"></div>
+        </div>
+        <section id="graph-edge-details" class="detail-section" aria-label="Relationship details" aria-live="polite" hidden></section>
+        <div id="graph-edges" class="detail-section"></div>
+        <section id="graph-suggestions" class="detail-section" aria-label="Join suggestions" aria-live="polite" hidden></section>
+      </section>
+      <section id="objects-panel" class="panel panel-content" hidden></section>
+      <section id="interfaces-panel" class="panel panel-content" hidden></section>
+      <section id="review-panel" class="panel panel-content" aria-labelledby="review-title" hidden>
+        <h3 id="review-title">Schema review</h3>
+        <p class="muted">Review catalog findings before planning a migration. The JSON snapshot includes this report.</p>
+        <div id="review-findings" class="detail-section"></div>
+      </section>
+      <section id="query-panel" class="panel panel-content" aria-labelledby="query-title" hidden>
+        <h3 id="query-title">Text to SQL</h3>
+        <p class="muted">OpenAI uses your question, table and column names, types, enums, and foreign keys to draft SQL.</p>
+        <p id="model-status" class="callout" role="status" hidden></p>
+        <form id="query-form" method="post">
+          <label for="question">Question</label>
+          <textarea id="question" rows="3" maxlength="2000" placeholder="Which statuses are used most often?" required></textarea>
+          <button class="primary" id="generate" type="submit">Generate SQL</button>
+        </form>
+        <p id="query-status" class="status" role="status" aria-live="polite" hidden></p>
+        <div id="draft" class="draft" hidden>
+          <label for="sql">SQL draft</label>
+          <textarea id="sql" rows="8" spellcheck="false" maxlength="20000"></textarea>
+          <div class="toolbar query-actions">
+            <button type="button" id="run" class="primary">Run read-only query</button>
+            <span class="muted">Up to 100 rows</span>
+          </div>
+        </div>
+        <div id="query-results" class="query-results"></div>
+      </section>
+      <section id="compare-panel" class="panel panel-content" aria-labelledby="compare-title" hidden>
+        <h3 id="compare-title">Compare snapshots</h3>
+        <p class="muted">Upload an earlier explorer export to find changes in database objects.</p>
+        <label for="baseline">Earlier schema JSON</label>
+        <input id="baseline" type="file" accept="application/json,.json">
+        <div id="comparison" class="query-results" aria-live="polite"></div>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

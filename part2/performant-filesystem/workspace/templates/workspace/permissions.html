@@ -1,0 +1,31 @@
+{% extends "workspace/base.html" %}
+{% load static %}
+{% block title %}Permissions{% endblock %}
+{% block content %}
+<h1>Permissions for {{ item.name }}</h1>
+<p data-workspace-status role="status"></p>
+<div class="panel">
+<table class="permissions">
+  <thead><tr><th scope="col">Member</th><th scope="col">Effective access</th><th scope="col">Rule</th></tr></thead>
+  <tbody>
+  {% for row in rows %}
+    <tr>
+      <th scope="row">{{ row.member.username }}</th>
+      <td data-effective>{% if row.effective == 'deny' %}No access{% else %}{{ row.effective|capfirst }}{% endif %}</td>
+      <td><form data-permission="{{ item.id }}" class="toolbar">{% csrf_token %}
+        <input type="hidden" name="member" value="{{ row.member.username }}">
+        <select name="access" aria-label="Access rule for {{ row.member.username }}">
+          <option value="inherit"{% if row.rule == 'inherit' %} selected{% endif %}>Inherit</option>
+          <option value="read"{% if row.rule == 'read' %} selected{% endif %}>Read</option>
+          <option value="write"{% if row.rule == 'write' %} selected{% endif %}>Write</option>
+          <option value="deny"{% if row.rule == 'deny' %} selected{% endif %}>No access</option>
+        </select>
+        <button>Save</button>
+      </form></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% static 'workspace/app.js' %}" defer></script>{% endblock %}

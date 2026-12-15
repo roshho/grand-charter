@@ -1,0 +1,19 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Workspace{% endblock %} · Grand Charter</title>
+  <link rel="stylesheet" href="{% static 'workspace/app.css' %}">
+</head>
+<body>
+  <header class="top"><a class="brand" href="/">Grand Charter</a>
+  {% if request.user.is_authenticated %}
+  <nav class="session" aria-label="Workspace"><a href="/">Files</a><a href="/?shared=1">Shared with me</a><a href="{% url 'workspace_search' %}">Search</a></nav>
+  <div class="session"><span>{{ request.user.username }}</span><form action="/logout/" method="post">{% csrf_token %}<button class="quiet">Sign out</button></form></div>
+  {% endif %}</header>
+  <main class="layout">{% block content %}{% endblock %}</main>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

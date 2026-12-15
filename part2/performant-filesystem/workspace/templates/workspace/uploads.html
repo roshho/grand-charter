@@ -1,0 +1,28 @@
+{% if can_write %}
+<section class="panel" aria-label="Upload" data-upload-destination="{{ folder.id }}">
+  {% csrf_token %}
+  <ul class="items">
+    <li class="toolbar">
+      <button type="button" data-upload-choose-files>Upload files</button>
+      <button type="button" data-upload-choose-folder>Upload folder</button>
+      <span>Or drop files and folders here.</span>
+      <button type="button" data-upload-refresh hidden>Refresh folder</button>
+      <input type="file" data-upload-files multiple hidden>
+      <input type="file" data-upload-folder webkitdirectory multiple hidden>
+    </li>
+  </ul>
+  <p data-upload-notice role="status"></p>
+  <ul class="items" aria-label="Upload queue" data-upload-list></ul>
+  <dialog data-upload-conflict aria-labelledby="upload-conflict-title">
+    <form method="dialog">
+      <h2 id="upload-conflict-title">Name already in use</h2>
+      <p data-upload-conflict-path></p>
+      <div class="toolbar">
+        <button value="cancel">Cancel</button>
+        <button value="skip">Skip</button>
+        <button value="keep" class="primary">Keep both</button>
+      </div>
+    </form>
+  </dialog>
+</section>
+{% endif %}

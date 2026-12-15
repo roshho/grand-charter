@@ -1,0 +1,54 @@
+{% extends "workspace/base.html" %}
+
+{% block title %}Guest links for {{ item.name }}{% endblock %}
+
+{% block content %}
+<section>
+  <h1>Guest links for {{ item.name }}</h1>
+  <form method="post">
+    {% csrf_token %}
+    <button type="submit" name="action" value="create">Create read-only link</button>
+  </form>
+  {% if new_url %}
+    <p>
+      <label for="new-guest-url">Copy this link now</label>
+      <input id="new-guest-url" value="{{ new_url }}" size="62" readonly>
+    </p>
+  {% endif %}
+  {% for link in links %}
+    <section>
+      <h2>Link {{ link.pk|stringformat:"s"|slice:":8" }}</h2>
+      <p>Created {{ link.created_at|date:"M j, Y H:i" }}</p>
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="link" value="{{ link.pk }}">
+        <button type="submit" name="action" value="revoke">Revoke link</button>
+      </form>
+      {% if options %}
+        <form method="post">
+          {% csrf_token %}
+          <input type="hidden" name="link" value="{{ link.pk }}">
+          <label for="exclude-{{ link.pk }}">Exclude a file or folder</label>
+          <select id="exclude-{{ link.pk }}" name="exclusion" required>
+            <option value="">Choose an item</option>
+            {% for option, path in options %}
+              <option value="{{ option.pk }}">{{ path }}</option>
+            {% endfor %}
+          </select>
+          <button type="submit" name="action" value="exclude">Exclude</button>
+        </form>
+      {% endif %}
+      {% for exclusion in link.exclusions.all %}
+        <form method="post">
+          {% csrf_token %}
+          <input type="hidden" name="link" value="{{ link.pk }}">
+          <input type="hidden" name="exclusion" value="{{ exclusion.item_id }}">
+          <button type="submit" name="action" value="include">Include {{ exclusion.item.name }} again</button>
+        </form>
+      {% endfor %}
+    </section>
+  {% empty %}
+    <p>No active guest links.</p>
+  {% endfor %}
+</section>
+{% endblock %}

@@ -1,0 +1,197 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import test from 'node:test';
+
+const connection = 'postgres://explorer:explorer_fixture_password@127.0.0.1:55432/schema_explorer_test';
+
+test('review relationships in the browser', { timeout: 90_000 }, async t => {
+  const app = spawn(process.execPath, ['backend/server.js'], {
+    cwd: new URL('../', import.meta.url),
+    env: { ...process.env, PORT: '0', AI_GATEWAY_API_KEY: '' },
+    stdio: ['ignore', 'pipe', 'inherit']
+  });
+  const session = `charter-relationships-${process.pid}`;
+  function browser(...args) {
+    return execFileSync('agent-browser', ['--session', session, ...args], {
+      encoding: 'utf8', timeout: 15_000
+    }).trim();
+  }
+
+  t.after(async () => {
+    try {
+      browser('close');
+    } finally {
+      if (app.exitCode === null && app.signalCode === null) {
+        const exited = once(app, 'exit');
+        app.kill();
+        await exited;
+      }
+    }
+  });
+  const [startup] = await once(app.stdout, 'data', { signal: AbortSignal.timeout(5000) });
+  const [origin] = startup.toString().match(/http:\/\/127\.0\.0\.1:\d+/);
+  browser('open', origin);
+  browser('fill', '#connection', connection);
+  browser('click', '#connect');
+  browser('wait', '#workspace');
+
+  await t.test('focus a table and find its neighbors', () => {
+    assert.match(browser('snapshot', '-i'), /Relationship graph/);
+    browser('click', '[data-tab=graph]');
+    const focus = text => browser('select', '#graph-relation', '--by', 'label', text);
+    focus('catalog_fixture.projects');
+    assert.match(browser('get', 'text', '#graph-canvas'), /catalog_fixture[\s\S]*organizations/);
+    assert.match(browser('get', 'text', '#graph-edges'), /projects[\s\S]*organizations/);
+    focus('catalog_fixture.organizations');
+    assert.match(browser('get', 'text', '#graph-canvas'), /catalog_fixture[\s\S]*projects/);
+    focus('isolated_fixture.notes');
+    assert.equal(browser('get', 'count', '#graph-canvas button'), '1');
+    assert.match(browser('get', 'text', '#graph-status'), /No declared foreign keys/);
+
+    browser('set', 'viewport', '390', '844');
+    browser('focus', '#graph-relation');
+    focus('catalog_fixture.organizations');
+    assert.equal(browser('eval', `(() => {
+      const viewport = document.querySelector('.graph-viewport').getBoundingClientRect();
+      const selected = document.querySelector('.graph-node[aria-pressed="true"]').getBoundingClientRect();
+      return selected.left >= viewport.left && selected.right <= viewport.right &&
+        document.documentElement.scrollWidth <= innerWidth;
+    })()`), 'true');
+    browser('set', 'viewport', '1440', '900');
+  });
+
+  await t.test('browse and search a schema without hiding incoming cross-schema edges', () => {
+    assert.match(browser('snapshot', '-i'), /Schema overview/);
+    browser('click', '#graph-overview');
+    browser('select', '#schema-filter', 'catalog_fixture');
+    assert.match(browser('get', 'text', '#graph-canvas'), /partner_notes[\s\S]*Outside selected schema/);
+    browser('select', '#schema-filter', 'isolated_fixture');
+    assert.equal(browser('get', 'count', '#graph-canvas button'), '1');
+    assert.match(browser('get', 'text', '#graph-canvas'), /notes/);
+
+    browser('select', '#schema-filter', 'large_fixture');
+    assert.equal(browser('get', 'count', '#graph-canvas button'), '460');
+    browser('fill', '#graph-search', 'large_fixture.relation_460');
+    browser('select', '#graph-relation', '--by', 'label', 'large_fixture.relation_460');
+    assert.equal(browser('get', 'count', '#graph-canvas button'), '1');
+    assert.match(browser('get', 'text', '#graph-canvas'), /relation_460/);
+
+    browser('select', '#schema-filter', '--by', 'label', 'All schemas');
+    browser('fill', '#graph-search', 'organizations');
+    const choices = browser('get', 'text', '#graph-relation');
+    assert.match(choices, /catalog_fixture\.organizations/);
+    assert.match(choices, /overview_fixture\.organizations/);
+    browser('fill', '#graph-search', '');
+  });
+
+  await t.test('inspect composite, parallel, and self-referencing foreign keys', () => {
+    browser('select', '#graph-relation', '--by', 'label', 'catalog_fixture.work_item_comments');
+    assert.match(browser('snapshot', '-i'), /button "work_item_fk"/);
+    browser('focus', '#graph-edges tbody button');
+    browser('press', 'Enter');
+    const composite = browser('get', 'text', '#graph-edge-details');
+    assert.match(composite, /work_item_fk/);
+    assert.match(composite, /organization_id\s+organization_id\s+item_number\s+item_number/);
+
+    browser('select', '#graph-relation', '--by', 'label', 'catalog_fixture.teams');
+    assert.equal(browser('get', 'count', '#graph-edges tbody button'), '3');
+    assert.equal(browser('get', 'count', '#graph-canvas .graph-edge'), '3');
+    browser('scrollintoview', '.graph-viewport');
+    const point = JSON.parse(browser('eval', String.raw`(() => {
+      const path = [...document.querySelectorAll('.graph-edge')]
+        .find(item => JSON.parse(item.getAttribute('data-edge'))[2] === 'team_backup_organization_fk');
+      const point = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
+      return [Math.round(point.x), Math.round(point.y)];
+    })()`));
+    browser('mouse', 'move', ...point.map(String));
+    browser('mouse', 'down', 'left');
+    browser('mouse', 'up', 'left');
+    assert.match(browser('get', 'text', '#graph-edge-details'), /Not validated[\s\S]*backup_organization_id/);
+    browser('find', 'role', 'button', 'click', '--name', 'team_parent_fk');
+    assert.match(browser('get', 'text', '#graph-edge-details'), /catalog_fixture\.teams[\s\S]*catalog_fixture\.teams/);
+
+    browser('select', '#graph-relation', '--by', 'label', 'catalog_fixture.cycle_a');
+    assert.equal(browser('get', 'count', '#graph-canvas .graph-edge'), '2');
+    assert.match(browser('get', 'text', '#graph-edges'), /cycle_a_fk[\s\S]*cycle_b_a_id_fkey|cycle_b_a_id_fkey[\s\S]*cycle_a_fk/);
+  });
+
+  await t.test('show evidence for a suggested join without declaring it', () => {
+    browser('select', '#schema-filter', 'suggestion_fixture');
+    browser('select', '#graph-relation', '--by', 'label', 'suggestion_fixture.notes');
+    assert.match(browser('snapshot', '-i'), /Suggest joins/);
+    browser('click', '#graph-suggest');
+    browser('wait', '--text', '30 of 31 distinct keys matched');
+    assert.match(browser('get', 'text', '#graph-edges'), /projects[\s\S]*Suggested/);
+    browser('select', '#graph-relation', '--by', 'label', 'suggestion_fixture.empty_notes');
+    browser('click', '#graph-suggest');
+    browser('wait', '--text', 'No eligible values');
+    assert.equal(browser('get', 'count', '#graph-canvas .graph-edge'), '0');
+    browser('select', '#graph-relation', '--by', 'label', 'suggestion_fixture.few_notes');
+    browser('click', '#graph-suggest');
+    browser('wait', '--text', 'Small sample');
+  });
+
+  await t.test('review suggested joins locally and export the decision', () => {
+    function downloadReview() {
+      return JSON.parse(browser('eval', String.raw`(async () => {
+        const create = URL.createObjectURL;
+        const click = HTMLAnchorElement.prototype.click;
+        let blob;
+        URL.createObjectURL = value => { blob = value; return create(value); };
+        HTMLAnchorElement.prototype.click = () => {};
+        try { document.getElementById('download').click(); }
+        finally { URL.createObjectURL = create; HTMLAnchorElement.prototype.click = click; }
+        const snapshot = JSON.parse(await blob.text());
+        return {
+          suggested: snapshot.suggestedRelationships ?? [],
+          constraints: snapshot.relations.filter(item => item.schema === 'suggestion_fixture')
+            .map(item => item.constraints)
+        };
+      })()`));
+    }
+
+    browser('select', '#graph-relation', '--by', 'label', 'suggestion_fixture.notes');
+    assert.match(browser('snapshot', '-i'), /button "Approve"/);
+    const before = downloadReview();
+    browser('find', 'role', 'button', 'click', '--name', 'Approve');
+    assert.match(browser('get', 'text', '#graph-edges'), /projects[\s\S]*Approved/);
+    const approved = downloadReview();
+    const reviewed = approved.suggested.find(item => item.source.name === 'notes');
+    assert.deepEqual([reviewed.matchedKeys, reviewed.checkedKeys, reviewed.reviewStatus], [30, 31, 'approved']);
+    assert.deepEqual(approved.constraints, before.constraints);
+
+    const endpoint = `${origin}/api/join-suggestions`;
+    browser('network', 'route', endpoint, '--abort');
+    browser('click', '#graph-suggest');
+    browser('wait', '--text', 'Recheck failed. Showing the previous evidence.');
+    browser('network', 'unroute', endpoint);
+    assert.equal(downloadReview().suggested.find(item => item.source.name === 'notes').reviewStatus, 'approved');
+
+    browser('find', 'role', 'button', 'click', '--name', 'Dismiss');
+    assert.equal(browser('get', 'count', '#graph-canvas .graph-edge'), '0');
+    assert.equal(downloadReview().suggested.find(item => item.source.name === 'notes').reviewStatus, 'dismissed');
+
+    browser('select', '#schema-filter', '--by', 'label', 'All schemas');
+    browser('click', '#graph-suggest');
+    browser('wait', '--fn', '!document.getElementById("graph-suggest").disabled');
+    const candidateRow = browser('eval', `Array.from(document.querySelectorAll('#graph-suggestions tbody tr'))
+      .findIndex(row => row.textContent.includes('alternatives_fixture.legacy_projects')) + 1`);
+    const alternative = `#graph-suggestions tbody tr:nth-child(${candidateRow})`;
+    assert.match(browser('get', 'text', alternative), /1 of 31 distinct keys matched[\s\S]*Suggested/);
+    browser('click', `${alternative} button[data-decision=approved]`);
+    browser('select', '#schema-filter', 'suggestion_fixture');
+    browser('click', '#graph-suggest');
+    browser('wait', '--fn', '!document.getElementById("graph-suggest").disabled');
+    assert.match(browser('get', 'text', '#graph-edges'), /alternatives_fixture\.legacy_projects[\s\S]*Approved/);
+    assert.equal(downloadReview().suggested.find(item => item.target.name === 'legacy_projects').reviewStatus, 'approved');
+
+    browser('fill', '#connection', connection);
+    browser('click', '#connect');
+    browser('wait', '--text', 'Connected to schema_explorer_test');
+    const reloaded = downloadReview();
+    assert.deepEqual(reloaded.suggested, []);
+    assert.deepEqual(reloaded.constraints, before.constraints);
+  });
+  assert.equal(browser('errors'), '');
+});

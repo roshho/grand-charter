@@ -1,0 +1,35 @@
+{% extends "workspace/base.html" %}
+{% block title %}Search files{% endblock %}
+{% block content %}
+<h1>Search files</h1>
+<form class="toolbar" method="get">
+  {% for field in form %}
+    <div>{{ field.label_tag }} {{ field }} {{ field.errors }}</div>
+  {% endfor %}
+  <button class="primary">Search</button>
+</form>
+{% if page %}
+<p>{{ page.paginator.count }} result{{ page.paginator.count|pluralize }}</p>
+<ul class="items panel">
+{% for result in results %}
+  <li>
+    <a href="{% url 'item-detail' result.id %}">{{ result.name }}</a>
+    <small>{{ result.size|filesizeformat }}</small>
+    {% if result.path %}<div class="breadcrumbs">{% for part in result.path %}<span>{{ part.name }} /</span>{% endfor %}</div>{% endif %}
+    {% if result.snippet %}<p>{{ result.snippet }}</p>{% endif %}
+    {% if result.index_status == "failed" %}<small>Content indexing failed.</small>{% endif %}
+    {% if result.index_status == "pending" or result.index_status == "leased" %}<small>Content indexing pending.</small>{% endif %}
+  </li>
+{% empty %}
+  <li class="empty">No matching files.</li>
+{% endfor %}
+</ul>
+{% if page.has_other_pages %}
+<nav aria-label="Search result pages" class="toolbar">
+  {% if page.has_previous %}<a href="{% querystring page=page.previous_page_number %}">Previous</a>{% endif %}
+  <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+  {% if page.has_next %}<a href="{% querystring page=page.next_page_number %}">Next</a>{% endif %}
+</nav>
+{% endif %}
+{% endif %}
+{% endblock %}

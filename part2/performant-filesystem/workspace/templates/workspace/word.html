@@ -1,0 +1,21 @@
+{% extends "workspace/base.html" %}
+{% load static %}
+{% block title %}Edit {{ item.name }}{% endblock %}
+{% block content %}
+<p><a href="{{ preview_url }}">Back to preview</a></p>
+<h1>Edit {{ item.name }}</h1>
+{% if editor_url %}
+  <form method="post" target="word-editor" action="{{ editor_url }}" data-word-launch>
+    <input type="hidden" name="access_token" value="{{ access_token }}">
+    <input type="hidden" name="access_token_ttl" value="{{ access_token_ttl }}">
+    <noscript><button type="submit">Open editor</button></noscript>
+  </form>
+  <iframe name="word-editor" title="Word editor for {{ item.name }}" allow="clipboard-read; clipboard-write; fullscreen" style="width:100%;height:80vh;border:0"></iframe>
+{% else %}
+  <p role="status">The Word editor is unavailable. Try again when Collabora is running.</p>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+  {{ block.super }}
+  {% if editor_url %}<script src="{% static 'workspace/word.js' %}" defer></script>{% endif %}
+{% endblock %}

@@ -1,0 +1,19 @@
+{
+  "name": "grand-charter-schema-explorer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.9"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env backend/server.js",
+    "test": "node --test test/explorer.test.js",
+    "test:integration": "node --test test/postgres.integration.js",
+    "test:browser": "node --test test/relationships.browser.js"
+  },
+  "dependencies": {
+    "ai": "^7.1.4",
+    "pg": "^8.23.1"
+  }
+}

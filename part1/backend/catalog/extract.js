@@ -1,0 +1,72 @@
+import { readFile } from 'node:fs/promises';
+import pg from 'pg';
+import { readTransaction } from '../postgres.js';
+import { reviewSchema } from './review.js';
+import { inferShape } from './shapes.js';
+
+const CATALOG_SQL = await readFile(new URL('./schema.sql', import.meta.url), 'utf8');
+const SAMPLE_ROWS = 25;
+const SAMPLE_BYTES = 16_384;
+const SAMPLE_BUDGET_MS = 8_000;
+
+async function discoverInterfaces(client, relations) {
+  const startedAt = Date.now();
+  const interfaces = [];
+  const coverage = [];
+  await client.query("SET LOCAL statement_timeout = '750ms'");
+  for (const relation of relations) {
+    if (!['table', 'partitioned table', 'materialized view'].includes(relation.kind)) continue;
+    const columns = relation.columns.filter(column =>
+      column.typeSchema === 'pg_catalog' && ['json', 'jsonb'].includes(column.typeName));
+    if (!columns.length) continue;
+    const origin = { schema: relation.schema, table: relation.name };
+    if (Date.now() - startedAt >= SAMPLE_BUDGET_MS) {
+      coverage.push({ ...origin, status: 'time budget reached' });
+      continue;
+    }
+    const fields = columns.map(column => {
+      const name = pg.escapeIdentifier(column.name);
+      return `CASE WHEN octet_length(${name}::text) <= ${SAMPLE_BYTES} THEN ${name}::text END`;
+    });
+    const qualified = [relation.schema, relation.name].map(pg.escapeIdentifier).join('.');
+    let rows;
+    try {
+      const sample = await client.query({
+        text: `SAVEPOINT sample_json;
+          SELECT ${fields.join(', ')} FROM ${qualified} LIMIT ${SAMPLE_ROWS};
+          RELEASE SAVEPOINT sample_json`,
+        rowMode: 'array'
+      });
+      rows = sample[1].rows;
+    } catch {
+      await client.query('ROLLBACK TO SAVEPOINT sample_json; RELEASE SAVEPOINT sample_json');
+      coverage.push({ ...origin, status: 'sample unavailable' });
+      continue;
+    }
+    for (const [index, column] of columns.entries()) {
+      const values = rows.flatMap(row => row[index] === null ? [] : [JSON.parse(row[index])]);
+      if (values.length) interfaces.push({
+        ...origin, column: column.name, source: 'observed JSON',
+        samples: values.length, variants: inferShape(values)
+      });
+      else coverage.push({ ...origin, column: column.name, status: 'no eligible values in sample' });
+    }
+  }
+  return { interfaces, coverage };
+}
+
+export function extractSchema(connection) {
+  return readTransaction(connection, async client => {
+    const { rows: [{ snapshot, matching_indexes: matchingIndexes }] } = await client.query(CATALOG_SQL);
+    const { rows } = await client.query(`
+      SELECT datname FROM pg_database
+      WHERE datallowconn AND NOT datistemplate AND has_database_privilege(oid, 'CONNECT')
+      ORDER BY datname
+    `);
+    const { interfaces, coverage } = await discoverInterfaces(client, snapshot.relations);
+    snapshot.interfaces = interfaces;
+    snapshot.interfaceCoverage = coverage;
+    snapshot.cleanupReview = reviewSchema(snapshot, matchingIndexes);
+    return { snapshot, databases: rows.map(row => row.datname) };
+  });
+}

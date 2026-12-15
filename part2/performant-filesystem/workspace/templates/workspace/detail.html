@@ -1,0 +1,47 @@
+{% extends "workspace/base.html" %}
+{% load static %}
+{% block title %}{{ item.name }}{% endblock %}
+{% block content %}
+<nav aria-label="Breadcrumb" class="breadcrumbs"><a href="/">Workspace</a>{% for crumb in breadcrumbs|slice:":-1" %}<span>/</span><a href="/?folder={{ crumb.id }}">{{ crumb.name }}</a>{% endfor %}</nav>
+<h1>{{ item.name }}</h1>
+{% if item.kind == 'file' %}<p class="meta">{{ item.size|filesizeformat }} · Modified {{ item.updated_at|date:"M j, Y, H:i" }}</p>{% endif %}
+<div class="toolbar">
+{% if item.kind == 'folder' %}
+<a class="button primary" href="/?folder={{ item.id }}">Open folder</a>
+{% else %}
+<a class="button primary" href="{% url 'preview' item.id %}">Preview</a>
+{% endif %}
+<div data-download-picker data-plan-url="{% url 'download-plan' %}">
+  <input type="checkbox" name="download-item" checked hidden value="{{ item.id }}">
+  <button type="button" data-download-selected>Download{% if item.kind == 'folder' %} folder{% endif %}</button>
+  <span data-download-status aria-live="polite"></span>
+</div>
+{% if request.user.is_superuser %}
+<a class="button" href="{% url 'permissions' item.id %}">Permissions</a>
+<a class="button" href="{% url 'guest-admin' item.id %}">Guest links</a>
+{% endif %}
+</div>
+{% if can_manage %}
+<section class="panel item-actions" aria-label="Manage item">
+  <form data-item-action="rename" data-item="{{ item.id }}" class="toolbar">{% csrf_token %}
+    <label>Name <input type="text" name="name" value="{{ item.name }}" maxlength="240" required></label>
+    <button>Rename</button>
+  </form>
+  {% if destinations %}
+  <form data-item-action="move" data-item="{{ item.id }}" class="toolbar">{% csrf_token %}
+    <label>Destination <select name="folder" required>
+      <option value="">Choose a folder</option>
+      {% for destination in destinations %}<option value="{{ destination.id }}">{{ destination.name }}</option>{% endfor %}
+    </select></label>
+    <button>Move</button>
+  </form>
+  {% endif %}
+  <form data-item-action="delete" data-item="{{ item.id }}">{% csrf_token %}<button class="danger">Delete</button></form>
+  <p data-workspace-status role="status"></p>
+</section>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script src="{% static 'workspace/app.js' %}" defer></script>
+<script src="{% static 'workspace/downloads.js' %}" defer></script>
+{% endblock %}
