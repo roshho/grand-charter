@@ -4,7 +4,7 @@ This repository contains two independent apps with a shared setup at the root.
 
 ## Local setup
 
-Install Make, Node.js 22.9 or newer with npm, and Python 3.12–3.14 with `venv` support. Debian and Ubuntu package that support as `python3-venv` for their default Python. Install Docker with Compose v2.20 or newer to run the sample PostgreSQL database or the full file workspace.
+Install Make, Node.js 22.12 or newer with npm, and Python 3.12–3.14 with `venv` support. Debian and Ubuntu package that support as `python3-venv` for their default Python. Install Docker with Compose v2.20 or newer to run the sample PostgreSQL database or the full file workspace.
 
 Run these commands from the repository root.
 
@@ -22,7 +22,7 @@ make test
 
 Run `make fixture` to start the explorer's sample PostgreSQL database. Run `make workspace-local` for a SQLite workspace without Docker and `make indexer-local` in a second terminal for content indexing. `make help` lists all targets.
 
-The Node package and lockfile live in `part1/`. The Django app, Python requirements, and Docker image live in `part2/performant-filesystem/`. The root `compose.yaml` provides the entry point for the workspace's Docker stack.
+Part 1 uses a Python Flask and psycopg backend that serves a React frontend built by Vite. Part 2 uses Django and has its own Python requirements and Docker image in `part2/performant-filesystem/`. The root `compose.yaml` provides the entry point for the workspace's Docker stack.
 
 See the [scalability spec](docs/scalability-spec.md) for the changes and verification across both apps.
 

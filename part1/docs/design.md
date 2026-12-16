@@ -4,13 +4,13 @@
 
 | Location | Responsibility |
 | --- | --- |
-| `frontend/app.js` | Browser session state, navigation, JSON download, and snapshot comparison |
-| `frontend/catalog-panels.js` and `frontend/relationship-graph.js` | Catalog rendering and relationship review |
-| `frontend/query-panel.js` | SQL drafting and query results |
+| `frontend/app.jsx` | Browser session state, navigation, JSON download, and snapshot comparison |
+| `frontend/catalog-panels.jsx` and `frontend/relationship-graph.jsx` | Catalog rendering and relationship review |
+| `frontend/query-panel.jsx` | SQL drafting and query results |
 | `backend/catalog/` | PostgreSQL catalog extraction, JSON shape inference, and schema cleanup review. Relationship discovery and evidence belong here. |
-| `backend/query/` | English-to-SQL translation and query execution. Query plan validation and compilation belong here when the shared access flow is added. |
-| `backend/postgres.js` | PostgreSQL connection settings, TLS, and the shared read-only transaction |
-| `backend/server.js` | HTTP entry point and request handling |
+| `backend/query/` and `backend/gateway.py` | Read-only query execution, English-to-SQL drafting, and explanations |
+| `backend/postgres.py` | PostgreSQL connection settings, TLS, and the shared read-only transaction |
+| `backend/server.py` | HTTP entry point and request handling |
 | `test/` | Unit tests, integration tests, and the disposable PostgreSQL fixture |
 
 Add `backend/access/` when accounts and datasource permissions are introduced. A `tools/` folder would make sense for adapters if a CLI or tool server needs to expose these functions. The adapters can call the catalog and query modules directly.

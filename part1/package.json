@@ -4,17 +4,23 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22.9"
+    "node": ">=22.12.0"
   },
   "scripts": {
-    "start": "node --import ./load-env.js backend/server.js",
-    "test": "node --test test/explorer.test.js",
-    "eval:text-to-sql": "node --import ./load-env.js test/text-to-sql.eval.js",
-    "test:integration": "node --test test/postgres.integration.js",
-    "test:browser": "node --test test/relationships.browser.js"
+    "start": ".venv/bin/python -m backend.server",
+    "test": "node --test test/explorer.test.js && .venv/bin/python -m unittest discover -s test",
+    "eval:text-to-sql": "npm run build && node test/text-to-sql.eval.js",
+    "test:integration": "npm run build && .venv/bin/python -m unittest discover -s test -p postgres_checks.py && node --test test/postgres.integration.js",
+    "test:browser": "npm run build && node --test test/relationships.browser.js",
+    "build": "vite build frontend --outDir ../dist --emptyOutDir",
+    "prestart": "npm run build"
   },
   "dependencies": {
-    "ai": "^7.1.4",
-    "pg": "^8.23.1"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "pg": "^8.23.1",
+    "vite": "^8.4.4"
   }
 }

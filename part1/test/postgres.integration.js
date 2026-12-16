@@ -1,45 +1,16 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
 import test from 'node:test';
 import pg from 'pg';
-import { readTransaction } from '../backend/postgres.js';
+import { startExplorer, stopExplorer } from './explorer-server.js';
 import { compareSnapshots } from '../frontend/snapshot-diff.js';
 import { schemaContext } from '../frontend/query-context.js';
 
 const connection = `postgres://explorer:explorer_fixture_password@127.0.0.1:${process.env.SCHEMA_EXPLORER_FIXTURE_PORT ?? 55432}/schema_explorer_test`;
 
-test('opt-in catalog connections reuse a clean transaction and discard failed sessions', async () => {
-  const previous = process.env.EXPLORER_REUSE_CONNECTIONS;
-  process.env.EXPLORER_REUSE_CONNECTIONS = '1';
-  const session = async client => (await client.query("SELECT pg_backend_pid() AS pid, current_setting('search_path') AS path")).rows[0];
-  try {
-    const first = await readTransaction(connection, session, { reuse: true });
-    assert.deepEqual(await readTransaction(connection, session, { reuse: true }), first);
-    assert.equal(first.path, 'pg_catalog');
-    assert.notEqual((await readTransaction(connection, session)).pid, first.pid);
-    await assert.rejects(readTransaction(connection, client => client.query('SELECT 1/0'), { reuse: true }), /division by zero/);
-    assert.notEqual((await readTransaction(connection, session, { reuse: true })).pid, first.pid);
-  } finally {
-    if (previous === undefined) delete process.env.EXPLORER_REUSE_CONNECTIONS;
-    else process.env.EXPLORER_REUSE_CONNECTIONS = previous;
-  }
-});
-
 test('the explorer serves the frontend and reads a real PostgreSQL fixture', { timeout: 30_000 }, async t => {
-  const server = spawn(process.execPath, ['backend/server.js'], {
-    cwd: new URL('../', import.meta.url),
-    env: { ...process.env, PORT: '0', AI_GATEWAY_API_KEY: '' },
-    stdio: ['ignore', 'pipe', 'inherit']
-  });
-  t.after(async () => {
-    if (server.exitCode !== null || server.signalCode !== null) return;
-    const exited = once(server, 'exit');
-    server.kill();
-    await exited;
-  });
-  const [startup] = await once(server.stdout, 'data', { signal: AbortSignal.timeout(5000) });
-  const [origin] = startup.toString().match(/http:\/\/127\.0\.0\.1:\d+/);
+  const explorer = startExplorer({ AI_GATEWAY_API_KEY: '' });
+  t.after(() => stopExplorer(explorer.server));
+  const origin = await explorer.origin;
 
   async function post(route, body, requestOrigin = origin) {
     return fetch(`${origin}/api/${route}`, {
@@ -52,9 +23,11 @@ test('the explorer serves the frontend and reads a real PostgreSQL fixture', { t
   const page = await fetch(origin);
   assert.equal(page.status, 200);
   const html = await page.text();
-  assert.match(html, /Analyze schema/);
-  assert.match(html, /Schema review/);
-  assert.match(html, /AI schema guide/);
+  assert.match(html, /<div id="root"><\/div>/);
+  const [script] = html.match(/\/assets\/[^"]+\.js/);
+  const [style] = html.match(/\/assets\/[^"]+\.css/);
+  assert.equal((await fetch(origin + script)).status, 200);
+  assert.equal((await fetch(origin + style)).status, 200);
   assert.deepEqual(await (await fetch(`${origin}/api/status`)).json(), { textToSql: false });
   const generate = await post('generate', { question: 'Count accounts.', metadata: { relations: ['public.accounts'] } });
   assert.equal(generate.status, 400);
@@ -62,11 +35,6 @@ test('the explorer serves the frontend and reads a real PostgreSQL fixture', { t
   const explain = await post('explain', { metadata: { relations: [{ id: 0, name: 'projects' }] } });
   assert.equal(explain.status, 400);
   assert.match((await explain.json()).error, /Set AI_GATEWAY_API_KEY/);
-  for (const path of ['/app.js', '/query-context.js', '/snapshot-diff.js', '/snapshot-history.js', '/join-reviews.js',
-    '/relationship-profile.js', '/style.css']) {
-    assert.equal((await fetch(origin + path)).status, 200, path);
-  }
-
   const schema = await post('schema');
   const { snapshot, databases, error } = await schema.json();
   assert.equal(schema.status, 200, error);
@@ -82,7 +50,9 @@ test('the explorer serves the frontend and reads a real PostgreSQL fixture', { t
   const standalone = snapshot.relations.find(relation => relation.schema === 'isolated_fixture' && relation.name === 'notes');
   assert.equal(standalone?.kind, 'table');
   assert.deepEqual(standalone.columns.map(column => column.name), ['id', 'note']);
-  assert.deepEqual(standalone.constraints.map(constraint => constraint.type), ['primary key']);
+  // PostgreSQL 18 also records NOT NULL constraints in pg_constraint.
+  const constraints = standalone.constraints.map(constraint => constraint.type);
+  assert.deepEqual(constraints.filter(type => type !== 'not null'), ['primary key']);
   const foreignKeys = snapshot.relations.flatMap(relation => relation.constraints.filter(constraint => constraint.references));
   assert.equal(foreignKeys.some(constraint => constraint.references.schema === 'isolated_fixture'), false);
 

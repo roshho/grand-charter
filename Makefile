@@ -1,5 +1,6 @@
 .DEFAULT_GOAL := help
 
+explorer_python := .venv/bin/python
 workspace_dir := part2/performant-filesystem
 workspace_python := .venv/bin/python
 fixture_compose := docker compose -f part1/test/compose.yaml
@@ -14,10 +15,12 @@ help:
 	  'make workspace        Start the file workspace in Docker' \
 	  'make workspace-local  Start the file workspace with SQLite' \
 	  'make indexer-local    Start the SQLite workspace indexer' \
-	  'make test             Run the Node and Django test suites locally'
+	  'make test             Run the explorer and Django test suites locally'
 
 setup: env
 	npm --prefix part1 ci
+	cd part1 && ($(explorer_python) -m pip --version >/dev/null 2>&1 || python3 -m venv .venv)
+	cd part1 && $(explorer_python) -m pip install -r requirements.txt
 	cd $(workspace_dir) && ($(workspace_python) -m pip --version >/dev/null 2>&1 || python3 -m venv .venv)
 	cd $(workspace_dir) && $(workspace_python) -m pip install -r requirements.txt
 

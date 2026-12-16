@@ -7,3 +7,4 @@ node_modules/
 /part2/performant-filesystem/staticfiles/
 __pycache__/
 .pytest_cache/
+/part1/dist/

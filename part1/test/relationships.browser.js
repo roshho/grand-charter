@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
-import { once } from 'node:events';
+import { execFileSync } from 'node:child_process';
+import { startExplorer, stopExplorer } from './explorer-server.js';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,11 +9,7 @@ import test from 'node:test';
 const connection = `postgres://explorer:explorer_fixture_password@127.0.0.1:${process.env.SCHEMA_EXPLORER_FIXTURE_PORT ?? 55432}/schema_explorer_test`;
 
 test('review relationships in the browser', { timeout: 90_000 }, async t => {
-  const app = spawn(process.execPath, ['backend/server.js'], {
-    cwd: new URL('../', import.meta.url),
-    env: { ...process.env, PORT: '0', AI_GATEWAY_API_KEY: '' },
-    stdio: ['ignore', 'pipe', 'inherit']
-  });
+  const explorer = startExplorer({ AI_GATEWAY_API_KEY: '' });
   const session = `charter-relationships-${process.pid}`;
   function browser(...args) {
     return execFileSync('agent-browser', ['--session', session, ...args], {
@@ -25,15 +21,10 @@ test('review relationships in the browser', { timeout: 90_000 }, async t => {
     try {
       browser('close');
     } finally {
-      if (app.exitCode === null && app.signalCode === null) {
-        const exited = once(app, 'exit');
-        app.kill();
-        await exited;
-      }
+      await stopExplorer(explorer.server);
     }
   });
-  const [startup] = await once(app.stdout, 'data', { signal: AbortSignal.timeout(5000) });
-  const [origin] = startup.toString().match(/http:\/\/127\.0\.0\.1:\d+/);
+  const origin = await explorer.origin;
   browser('open', origin);
   browser('fill', '#connection', connection);
   browser('click', '#connect');
