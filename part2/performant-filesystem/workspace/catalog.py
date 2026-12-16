@@ -8,6 +8,7 @@ from django.db.models.expressions import RawSQL
 from django.shortcuts import get_object_or_404
 
 from . import access
+from .guest_access import move_exposes
 from .models import Item, MoveEvent
 
 
@@ -129,8 +130,6 @@ def rename(member, item_id, name, choice):
 
 @transaction.atomic
 def move(member, item_id, folder_id, choice, guest_exposure_accepted):
-    from .sharing import ancestor_items, move_exposes
-
     lock_workspace()
     item = changeable_item(member, item_id)
     destination = folder_by_id(folder_id)
@@ -139,7 +138,7 @@ def move(member, item_id, folder_id, choice, guest_exposure_accepted):
         return None
     if item.parent_id == destination.pk:
         return item
-    if item.kind == "folder" and any(ancestor.pk == item.pk for ancestor in ancestor_items(destination)):
+    if item.kind == "folder" and any(ancestor.pk == item.pk for ancestor in destination.lineage()):
         raise BadRequest("A folder cannot move inside itself or one of its descendants.")
     name = available_name(destination, item.name, choice == "keep", item.kind)
     if not guest_exposure_accepted and move_exposes(item, destination):

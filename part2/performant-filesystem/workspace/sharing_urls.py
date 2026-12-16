@@ -4,8 +4,6 @@ from . import sharing
 
 
 urlpatterns = [
-    path("api/downloads/plan/", sharing.download_plan, name="download-plan"),
-    path("api/downloads/zip/", sharing.download_zip, name="download-zip"),
     path("sharing/<uuid:item_id>/", sharing.guest_admin, name="guest-admin"),
     path("g/<str:token>/", sharing.guest_page, name="guest-home"),
     path("g/<str:token>/items/<uuid:item_id>/", sharing.guest_page, name="guest-item"),

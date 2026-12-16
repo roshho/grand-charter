@@ -17,6 +17,13 @@ class Item(models.Model):
     media_type = models.CharField(max_length=120, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    def lineage(self):
+        """Yield this item and its parents, ending at the workspace root."""
+        item = self
+        while item is not None:
+            yield item
+            item = item.parent
+
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["parent", "name"], name="unique_sibling_name"),

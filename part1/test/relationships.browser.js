@@ -154,7 +154,8 @@ test('review relationships in the browser', { timeout: 90_000 }, async t => {
     browser('select', '#graph-relation', '--by', 'label', 'suggestion_fixture.notes');
     assert.match(browser('snapshot', '-i'), /button "Approve"/);
     const before = downloadReview();
-    browser('find', 'role', 'button', 'click', '--name', 'Approve');
+    browser('focus', '#graph-suggestions button[data-decision=approved]');
+    browser('press', 'Enter');
     assert.match(browser('get', 'text', '#graph-edges'), /projects[\s\S]*Approved/);
     const approved = downloadReview();
     const reviewed = approved.suggested.find(item => item.source.name === 'notes');
@@ -168,7 +169,8 @@ test('review relationships in the browser', { timeout: 90_000 }, async t => {
     browser('network', 'unroute', endpoint);
     assert.equal(downloadReview().suggested.find(item => item.source.name === 'notes').reviewStatus, 'approved');
 
-    browser('find', 'role', 'button', 'click', '--name', 'Dismiss');
+    browser('focus', '#graph-suggestions button[data-decision=dismissed]');
+    browser('press', 'Enter');
     assert.equal(browser('get', 'count', '#graph-canvas .graph-edge'), '0');
     assert.equal(downloadReview().suggested.find(item => item.source.name === 'notes').reviewStatus, 'dismissed');
 
@@ -179,7 +181,8 @@ test('review relationships in the browser', { timeout: 90_000 }, async t => {
       .findIndex(row => row.textContent.includes('alternatives_fixture.legacy_projects')) + 1`);
     const alternative = `#graph-suggestions tbody tr:nth-child(${candidateRow})`;
     assert.match(browser('get', 'text', alternative), /1 of 31 distinct keys matched[\s\S]*Suggested/);
-    browser('click', `${alternative} button[data-decision=approved]`);
+    browser('focus', `${alternative} button[data-decision=approved]`);
+    browser('press', 'Enter');
     browser('select', '#schema-filter', 'suggestion_fixture');
     browser('click', '#graph-suggest');
     browser('wait', '--fn', '!document.getElementById("graph-suggest").disabled');

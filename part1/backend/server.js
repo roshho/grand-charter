@@ -8,8 +8,11 @@ import { generateSql } from './query/translate.js';
 
 const assets = new Map(await Promise.all([
   ['/', 'index.html', 'text/html'],
+  ['/api.js', 'api.js', 'text/javascript'],
   ['/app.js', 'app.js', 'text/javascript'],
+  ['/catalog-panels.js', 'catalog-panels.js', 'text/javascript'],
   ['/dom.js', 'dom.js', 'text/javascript'],
+  ['/query-panel.js', 'query-panel.js', 'text/javascript'],
   ['/relationship-graph.js', 'relationship-graph.js', 'text/javascript'],
   ['/snapshot-diff.js', 'snapshot-diff.js', 'text/javascript'],
   ['/style.css', 'style.css', 'text/css']
