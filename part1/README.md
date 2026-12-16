@@ -54,7 +54,7 @@ The explorer listens on loopback and keeps the connection URL in memory for the 
 
 ### Text to SQL
 
-Set `AI_GATEWAY_API_KEY` as shown above and restart the explorer. The AI SDK sends the question and selected table, column, foreign-key, and enum metadata to AI Gateway. Review or edit the draft before running it. The explorer executes it in a read-only transaction with a 10-second statement timeout and a 100-row preview. [Create an AI Gateway API key](https://vercel.com/docs/ai-gateway/getting-started#create-an-api-key)
+Set `AI_GATEWAY_API_KEY` as shown above and restart the explorer. The AI SDK sends the question and relevant table, column, foreign-key, and enum metadata to AI Gateway. In large catalogs, mention a table or column name to help the explorer select relevant tables and their join neighbors. If a name is ambiguous, qualify it with the schema. Review or edit the draft before running it. The explorer executes it in a read-only transaction with a 10-second statement timeout and a 100-row preview. [Create an AI Gateway API key](https://vercel.com/docs/ai-gateway/getting-started#create-an-api-key)
 
 ```dotenv
 AI_GATEWAY_API_KEY=your_vercel_ai_gateway_key
@@ -74,6 +74,8 @@ Start the sample database for the integration and browser tests. Both suites sta
 docker compose -f test/compose.yaml up -d --wait
 npm run test:integration
 ```
+
+With the current sample fixture running, use `npm run eval:text-to-sql` to verify catalog context and reference query results for eleven questions. Add `-- --live` to send those questions and the sample catalog to AI Gateway and compare the results of its drafts. Live runs require the API key and use model credits.
 
 The browser suite also needs `agent-browser` on your `PATH` and a Chrome installation. [agent-browser installation](https://agent-browser.dev/installation)
 

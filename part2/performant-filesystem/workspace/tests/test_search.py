@@ -1,18 +1,36 @@
 from datetime import timedelta
-from io import BytesIO
+from io import BytesIO, StringIO
 from pathlib import Path
 from shutil import which
 from tempfile import TemporaryDirectory
 from unittest import skipUnless
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 from uuid import uuid4
 
 from docx import Document
 from django.core.management import call_command
-from django.test import Client, TestCase
+from django.db import OperationalError
+from django.test import Client, SimpleTestCase, TestCase
 from django.utils import timezone
 
+from workspace.management.commands import index_files
 from workspace.storage import open_blob
+
+
+class IndexWorkerTests(SimpleTestCase):
+    def test_worker_reuses_active_connection_and_recovers_from_disconnect(self):
+        worker = Mock()
+        worker.index_one.side_effect = [True, OperationalError("Test disconnect"), False]
+        with (
+            patch.object(index_files, "index_one", worker.index_one),
+            patch.object(index_files, "connection", worker.connection),
+            patch.object(index_files, "sleep", side_effect=[None, KeyboardInterrupt]),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            call_command("index_files", stderr=StringIO())
+        self.assertEqual(worker.mock_calls, [
+            call.index_one(), call.index_one(), call.connection.close(), call.index_one(), call.connection.close(),
+        ])
 
 
 class SearchTests(TestCase):

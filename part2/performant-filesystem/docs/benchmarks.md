@@ -40,4 +40,17 @@ Both multi-user runs uploaded the 1,000-file folder and 10,000-document corpus. 
 | Median search during transfers | 523 ms | 218 ms |
 | Peak web container memory | 1.33 GiB | 1.33 GiB |
 
-Compose defaults to one indexer for light local use. Use two for batch document imports when time to searchable content matters. Each indexer peaked at about 53 MiB in these runs. With both indexers active, an edited document became searchable by its new text and remained subject to its current access rules.
+Compose defaults to one indexer. Each indexer peaked at about 53 MiB in these runs. With both indexers active, an edited document became searchable by its new text and remained subject to its current access rules.
+
+## Indexer connection reuse
+
+Three fresh runs on x86-64 Linux used PostgreSQL 17.12, two Gunicorn web processes with four threads each, and file storage on tmpfs. Each ran the full multi-user workload with 1,000 folder files, 10,000 searchable text documents, and two overlapping 500 MiB uploads. The original worker opened a PostgreSQL connection for each job. The updated worker reuses the connection while the queue has work.
+
+| Measurement | One original worker | Two original workers | One worker reusing its connection |
+| --- | ---: | ---: | ---: |
+| Corpus upload | 82.3 s | 95.1 s | 80.4 s |
+| Search indexing wait after corpus upload | 89.6 s | 0.7 s | 1.2 s |
+| Total workload | 182.0 s | 107.1 s | 92.3 s |
+| Median search during transfers | 172 ms | 164 ms | 164 ms |
+
+One updated worker kept up with this text corpus. The transfer phase yielded only four to six search samples per run. Use a longer, representative Word and PDF workload on the deployment storage before sizing more workers.

@@ -38,7 +38,7 @@ test('the explorer serves the frontend and reads a real PostgreSQL fixture', { t
   const generate = await post('generate', { question: 'Count accounts.', metadata: { relations: ['public.accounts'] } });
   assert.equal(generate.status, 400);
   assert.match((await generate.json()).error, /Set AI_GATEWAY_API_KEY/);
-  for (const path of ['/app.js', '/snapshot-diff.js', '/style.css']) {
+  for (const path of ['/app.js', '/query-context.js', '/snapshot-diff.js', '/style.css']) {
     assert.equal((await fetch(origin + path)).status, 200, path);
   }
 

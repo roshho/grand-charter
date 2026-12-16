@@ -6,7 +6,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import BadRequest
-from django.http import FileResponse, Http404, JsonResponse, StreamingHttpResponse
+from django.http import Http404, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils.http import content_disposition_header
@@ -14,6 +14,7 @@ from django.views.decorators.cache import cache_control
 from django.views.decorators.http import require_http_methods
 
 from . import access
+from .file_bytes import file_response, open_item_blob
 from .models import Item
 from .storage import open_blob
 
@@ -204,11 +205,9 @@ def file_download(request, item_id):
     item = get_object_or_404(Item, pk=item_id, kind="file")
     if access.member_access(request.user, item) == "deny":
         raise Http404
-    try:
-        source = open_blob(item.blob)
-    except FileNotFoundError as error:
-        raise Http404 from error
-    response = FileResponse(source, as_attachment=True, filename=item.name, content_type="application/octet-stream")
-    response["Cache-Control"] = "private, no-store"
-    response["X-Content-Type-Options"] = "nosniff"
-    return response
+    return download_bytes(request, item)
+
+
+def download_bytes(request, item):
+    return file_response(request, item, open_item_blob(item), as_attachment=True,
+                         content_type="application/octet-stream")

@@ -1,21 +1,6 @@
 import { post } from './api.js';
 import { byId as $, count, element, showStatus, table } from './dom.js';
-
-function schemaContext(snapshot, schema) {
-  const quote = name => `"${name.replaceAll('"', '""')}"`;
-  const name = (schema, relation) => `${quote(schema)}.${quote(relation)}`;
-  const inSchema = object => !schema || object.schema === schema;
-  const relations = snapshot.relations.filter(inSchema);
-  return {
-    relations: relations.map(relation => `${name(relation.schema, relation.name)} (${relation.columns.map(column =>
-      `${quote(column.name)} ${column.type}`).join(', ')})`),
-    foreignKeys: relations.flatMap(relation => relation.constraints.filter(item => item.references).map(item =>
-      `${name(relation.schema, relation.name)} (${item.columns.map(quote).join(', ')}) → ` +
-      `${name(item.references.schema, item.references.table)} (${item.references.columns.map(quote).join(', ')})`)),
-    enums: snapshot.types.filter(inSchema).filter(type => type.labels).map(type =>
-      [name(type.schema, type.name), type.labels])
-  };
-}
+import { schemaContext } from './query-context.js';
 
 export function setupQueryPanel(state) {
   let enabled = false;
@@ -28,7 +13,9 @@ export function setupQueryPanel(state) {
     $('query-results').replaceChildren();
     showStatus('query-status', 'Generating SQL…');
     try {
-      const draft = await post('generate', { question: $('question').value, metadata: schemaContext(snapshot, $('schema-filter').value) });
+      const question = $('question').value;
+      const metadata = schemaContext(snapshot, $('schema-filter').value, question);
+      const draft = await post('generate', { question, metadata });
       if (snapshot !== state.snapshot) return;
       $('sql').value = draft.sql;
       $('draft').hidden = !draft.sql;

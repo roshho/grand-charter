@@ -97,7 +97,53 @@ class FileEditingTests(TestCase):
         self.change_access(item, "reader", "deny")
 
         self.assertEqual(self.client.get(content).status_code, 404)
+        self.assertEqual(self.client.get(content, headers={"Range": "bytes=0-3"}).status_code, 404)
         self.assertEqual(self.client.get(f"/items/{item['id']}/preview/").status_code, 404)
+
+    def test_pdf_preview_supports_open_and_closed_byte_ranges(self):
+        content = b"%PDF-1.7\n" + bytes(range(256)) * 2048
+        item = self.upload("charter.pdf", content)
+        self.login("reader")
+        url = f"/items/{item['id']}/preview/content/"
+        for header, start, stop in [("bytes=4096-4111", 4096, 4112), ("bytes=524288-", 524288, len(content))]:
+            with self.subTest(header=header):
+                response = self.client.get(url, headers={"Range": header})
+                self.assertEqual(response.status_code, 206)
+                self.assertEqual(response["Content-Type"], "application/pdf")
+                self.assertEqual(response["Accept-Ranges"], "bytes")
+                self.assertEqual(response["Content-Range"], f"bytes {start}-{stop - 1}/{len(content)}")
+                self.assertEqual(response["Content-Length"], str(stop - start))
+                self.assertEqual(b"".join(response.streaming_content), content[start:stop])
+
+    def test_download_range_uses_current_revision(self):
+        item = self.upload("agreement.txt", b"Old file")
+        url = f"/items/{item['id']}/download/"
+        old = self.client.head(url, headers={"Range": "bytes=0-1"})
+        self.assertEqual(old.status_code, 200)
+        self.assertEqual(old["Content-Length"], "8")
+        self.assertEqual(old["Accept-Ranges"], "bytes")
+        saved = self.client.post(f"/items/{item['id']}/edit-text/", {
+            "revision": item["revision"], "text": "New contents",
+        })
+        self.assertEqual(saved.status_code, 302)
+        range_header = {"Range": "bytes=-4"}
+        full = self.client.get(url, headers={**range_header, "If-Range": old["ETag"]})
+        self.assertEqual(full.status_code, 200)
+        self.assertEqual(b"".join(full.streaming_content), b"New contents")
+        partial = self.client.get(url, headers={**range_header, "If-Range": full["ETag"]})
+        self.assertEqual(partial.status_code, 206)
+        self.assertEqual(b"".join(partial.streaming_content), b"ents")
+        self.assertTrue(partial["Content-Disposition"].startswith("attachment"))
+        self.assertEqual(self.client.get(url, headers={**range_header, "If-None-Match": full["ETag"]}).status_code, 304)
+
+        unsatisfiable = self.client.get(url, headers={"Range": "bytes=20-"})
+        self.assertEqual(unsatisfiable.status_code, 416)
+        self.assertEqual(unsatisfiable["Content-Range"], "bytes */12")
+        for header in ["bytes=0-1,4-5", "bytes=5-2", "items=0-1"]:
+            with self.subTest(header=header):
+                fallback = self.client.get(url, headers={"Range": header})
+                self.assertEqual(fallback.status_code, 200)
+                self.assertEqual(b"".join(fallback.streaming_content), b"New contents")
 
     def test_directly_shared_preview_returns_to_shares_without_showing_the_private_parent(self):
         drafts = next(item for item in self.client.get("/api/folders/").json()["items"] if item["name"] == "Drafts")

@@ -19,6 +19,9 @@ CREATE TABLE catalog_fixture.work_item_comments (
     REFERENCES catalog_fixture.work_items (organization_id, item_number)
 );
 
+INSERT INTO catalog_fixture.work_items VALUES (1, 1), (2, 1), (2, 2);
+INSERT INTO catalog_fixture.work_item_comments VALUES (1, 1);
+
 CREATE TYPE catalog_fixture.project_status AS ENUM ('draft', 'active', 'complete');
 CREATE TYPE catalog_fixture.legacy_status AS ENUM ('complete', 'active', 'draft');
 CREATE TYPE catalog_fixture.queue_status AS ENUM ('queued', 'QUEUED ', 'running');
@@ -48,9 +51,9 @@ CREATE VIEW catalog_fixture.active_projects AS
   SELECT id, organization_id FROM catalog_fixture.projects WHERE status = 'active';
 
 INSERT INTO catalog_fixture.organizations (name) VALUES ('Example Org');
-INSERT INTO catalog_fixture.projects (organization_id, status, metadata) VALUES
-  (1, 'active', '{"label":"fixture-sample-value","rank":1,"flags":[true,false]}'),
-  (1, 'draft', '{"label":"draft label","rank":null}');
+INSERT INTO catalog_fixture.projects (organization_id, status, review_states, metadata) VALUES
+  (1, 'active', '{requested}', '{"label":"fixture-sample-value","rank":1,"flags":[true,false]}'),
+  (1, 'draft', NULL, '{"label":"draft label","rank":null}');
 
 CREATE SCHEMA overview_fixture;
 CREATE TABLE overview_fixture.organizations (id integer PRIMARY KEY);
