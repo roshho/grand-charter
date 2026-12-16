@@ -3,11 +3,15 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from fcntl import LOCK_EX, LOCK_NB, flock
 from pathlib import Path
+from shutil import copyfileobj
+from tempfile import NamedTemporaryFile
 from uuid import uuid4
 
 from django.conf import settings
 from django.core.exceptions import BadRequest
 from django.http.request import UnreadablePostError
+
+from . import object_storage
 
 
 class StagingUnavailable(Exception):
@@ -46,7 +50,11 @@ class StagedFile:
     path: Path
     size: int
 
-    def install(self):
+    def install(self, *, progress=None):
+        if settings.S3_BUCKET:
+            blob = object_storage.new_blob()
+            object_storage.store_file(self.path, blob, progress=progress)
+            return blob
         directory = Path(settings.DATA_ROOT) / "blobs"
         directory.mkdir(parents=True, exist_ok=True)
         key = uuid4().hex
@@ -91,4 +99,18 @@ def stage(stream, expected_size=None, *, upload=False):
 
 
 def open_blob(key):
+    if object_storage.is_object_blob(key):
+        return object_storage.ObjectRead(key)
     return (Path(settings.DATA_ROOT) / "blobs" / key).open("rb")
+
+
+@contextmanager
+def materialized_blob(key):
+    if not object_storage.is_object_blob(key):
+        with open_blob(key) as source:
+            yield source.name
+        return
+    with open_blob(key) as source, NamedTemporaryFile() as temporary:
+        copyfileobj(source, temporary, length=256 * 1024)
+        temporary.flush()
+        yield temporary.name

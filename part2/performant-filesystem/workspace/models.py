@@ -26,6 +26,7 @@ class Item(models.Model):
             item = item.parent
 
     class Meta:
+        indexes = [models.Index(fields=["parent", "kind", "name", "id"], name="item_folder_page_idx")]
         constraints = [
             models.UniqueConstraint(fields=["parent", "name"], name="unique_sibling_name"),
             models.UniqueConstraint(fields=["name"], condition=Q(parent__isnull=True), name="unique_workspace_name"),
@@ -89,6 +90,30 @@ class Upload(models.Model):
     keep_both = models.BooleanField(default=False)
     skipped = models.BooleanField(default=False)
     result = models.JSONField(null=True, encoder=DjangoJSONEncoder)
+    object_blob = models.CharField(max_length=64, blank=True)
+    multipart_id = models.TextField(blank=True)
+
+
+class ArchiveJob(models.Model):
+    class State(models.TextChoices):
+        PENDING = "pending", "Waiting"
+        BUILDING = "building", "Building"
+        READY = "ready", "Ready"
+        FAILED = "failed", "Failed"
+
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    member = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    selection = models.JSONField()
+    state = models.CharField(max_length=8, choices=State, default=State.PENDING)
+    enqueued_at = models.DateTimeField(default=timezone.now, db_index=True)
+    lease_token = models.UUIDField(null=True)
+    lease_until = models.DateTimeField(null=True)
+    expires_at = models.DateTimeField(null=True, db_index=True)
+    name = models.CharField(max_length=244, blank=True)
+    blob = models.CharField(max_length=64, blank=True)
+    fingerprint = models.CharField(max_length=64, blank=True)
+    size = models.PositiveBigIntegerField(default=0)
+    error = models.CharField(max_length=120, blank=True)
 
 
 from .search_models import IndexJob

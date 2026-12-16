@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from django.db import connection
 from django.db.models import Count, F, Min, Q
 from django.utils import timezone
 
@@ -8,6 +9,17 @@ from .search_models import IndexJob, IndexPool
 
 POOL_ID = 1
 HEARTBEAT_STALE_AFTER = timedelta(seconds=10)
+REPLICA_STALE_AFTER = timedelta(seconds=90)
+REPLICA_LOCK_NAMESPACE = 0x4752414E
+
+
+def reserve_replica_slot(limit):
+    with connection.cursor() as cursor:
+        for slot in range(limit):
+            cursor.execute("SELECT pg_try_advisory_lock(%s, %s)", [REPLICA_LOCK_NAMESPACE, slot])
+            if cursor.fetchone()[0]:
+                return True
+    return False
 
 
 def index_pool():

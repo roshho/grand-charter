@@ -69,6 +69,11 @@
           <label for="relation-search">Find a relation</label>
           <input id="relation-search" type="search" placeholder="Search names or columns">
           <div id="relation-list" class="relation-list"></div>
+          <nav id="relation-pagination" aria-label="Relation pages" hidden>
+            <button id="relation-previous" type="button">Previous</button>
+            <span id="relation-page" role="status"></span>
+            <button id="relation-next" type="button">Next</button>
+          </nav>
         </aside>
         <div id="relation-detail" class="panel-content"></div>
       </section>
@@ -92,6 +97,7 @@
           <button id="graph-profile" type="button" hidden>Check rows and cardinality</button>
         </div>
         <p id="graph-status" class="muted status" role="status"></p>
+        <p id="graph-review-status" class="status" role="status" hidden></p>
         <div class="graph-viewport" role="region" aria-label="Relationship diagram" tabindex="0" hidden>
           <div id="graph-canvas" class="graph-canvas"></div>
         </div>
@@ -120,6 +126,7 @@
         <div id="draft" class="draft" hidden>
           <label for="sql">SQL draft</label>
           <textarea id="sql" rows="8" spellcheck="false" maxlength="20000"></textarea>
+          <div id="draft-joins"></div>
           <div class="toolbar query-actions">
             <button type="button" id="run" class="primary">Run read-only query</button>
             <span class="muted">Up to 100 rows</span>

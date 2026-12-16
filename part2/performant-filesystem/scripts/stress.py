@@ -200,6 +200,55 @@ def timings(samples):
     }
 
 
+def compare_pages(viewer, corpus, marker, corpus_count):
+    results = {}
+    for label, legacy, cursor, field, size in (
+        ("folder", f"/api/folders/{corpus}/", f"/api/folders/{corpus}/?cursor=", "items", 100),
+        ("search", "/api/search/?" + urlencode({"q": marker}),
+         "/api/search/?" + urlencode({"q": marker, "cursor": ""}), "results", 50),
+    ):
+        samples = {"legacy": [], "cursor": []}
+        for _ in range(12):
+            for mode, endpoint in (("legacy", legacy), ("cursor", cursor)):
+                started = time.perf_counter()
+                with viewer.request("GET", endpoint) as response:
+                    body = response.read()
+                data = json.loads(body)
+                samples[mode].append((time.perf_counter() - started, len(body), len(data[field])))
+                if mode == "legacy":
+                    expected = data[field][:size]
+                elif (data[field] != expected or len(expected) != min(size, corpus_count)
+                      or bool(data["next_cursor"]) != (corpus_count > size)):
+                    raise RuntimeError(f"{label.capitalize()} cursor returned an unexpected page.")
+        results[label] = {
+            mode: {
+                **timings([duration for duration, _, _ in measurements]),
+                "response_bytes": round(statistics.median(length for _, length, _ in measurements)),
+                "returned_rows": measurements[-1][2],
+            }
+            for mode, measurements in samples.items()
+        }
+    return results
+
+
+def compare_search_modes(viewer, corpus, corpus_count):
+    results = {}
+    for label, words, expected in (
+        ("selective_prefix", "Corpus 00000", 1), ("broad_prefix", "Corpus", min(corpus_count, 50)),
+    ):
+        samples = {"combined": [], "filename": []}
+        for _ in range(12):
+            for mode, field in (("", "combined"), ("name", "filename")):
+                started = time.perf_counter()
+                query = urlencode({"q": words, "mode": mode, "folder": corpus, "cursor": ""})
+                response = viewer.json(f"/api/search/?{query}")
+                samples[field].append(time.perf_counter() - started)
+                if len(response["results"]) != expected:
+                    raise RuntimeError(f"{field.capitalize()} search returned an unexpected page.")
+        results[label] = {mode: timings(durations) for mode, durations in samples.items()}
+    return results
+
+
 def wait_for_index(app, marker, count, timeout):
     started = time.perf_counter()
     while app.keyword_count(marker) != count:
@@ -254,6 +303,8 @@ def run(args):
     print(f"Transferring {size // MIB} MiB while browsing and searching.", file=sys.stderr)
     transfers = overlapping_transfers(app, run_folder, corpus, marker, corpus_count, size,
                                       writer=writer, reader=reader)
+    pages = compare_pages(reader or app, corpus, marker, corpus_count) if args.compare_pages else None
+    search_modes = compare_search_modes(reader or app, corpus, corpus_count) if args.compare_pages else None
     return {
         "run_folder": run_name,
         "run_folder_id": run_folder,
@@ -263,6 +314,8 @@ def run(args):
         "corpus_upload_seconds": corpus_upload_seconds,
         "index_wait_seconds": index_seconds,
         "transfers": transfers,
+        **({"page_comparison": pages} if pages is not None else {}),
+        **({"search_mode_comparison": search_modes} if search_modes is not None else {}),
         "elapsed_seconds": round(time.perf_counter() - started, 3),
     }
 
@@ -275,6 +328,7 @@ def main():
     parser.add_argument("--multi-user", action="store_true", help="Overlap admin and writer uploads with reader activity.")
     parser.add_argument("--workers", type=int, choices=(1, 2, 3), default=3, help="Parallel upload workers.")
     parser.add_argument("--index-timeout", type=int, default=180, help="Seconds to wait for the worker.")
+    parser.add_argument("--compare-pages", action="store_true", help="Measure legacy and cursor HTTP pages after transfer.")
     args = parser.parse_args()
     try:
         print(json.dumps(run(args), indent=2))

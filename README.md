@@ -1,11 +1,30 @@
 # Grand Charter
 
-Each part runs independently. Start with the setup guide for the app you want to run.
+This repository contains two independent apps with a shared setup at the root.
 
-| App | Local address | Setup |
-| --- | --- | --- |
-| Part 1 · PostgreSQL Schema Explorer | `http://127.0.0.1:4173` | [Connect a database or start the sample fixture](part1/README.md) |
-| Part 2 · File workspace | `http://localhost:8000` | [Start the workspace and sign in with a demo account](part2/performant-filesystem/README.md) |
+## Local setup
+
+Install Make, Node.js 22.9 or newer with npm, and Python 3.12–3.14 with `venv` support. Debian and Ubuntu package that support as `python3-venv` for their default Python. Install Docker with Compose v2.20 or newer to run the sample PostgreSQL database or the full file workspace.
+
+Run these commands from the repository root.
+
+```sh
+make setup
+make test
+```
+
+`make setup` creates `.env` from [.env.example](.env.example) on the first run. Edit `.env` to enable text-to-SQL with `AI_GATEWAY_API_KEY` or override local defaults. The explorer accepts its PostgreSQL connection URL in the browser.
+
+| App | Start from the root | Local address | Guide |
+| --- | --- | --- | --- |
+| Part 1 · PostgreSQL Schema Explorer | `make explorer` | `http://127.0.0.1:4173` | [Database connection and sample fixture](part1/README.md) |
+| Part 2 · File workspace | `make workspace` | `http://localhost:8000` | [Demo accounts and workspace setup](part2/performant-filesystem/README.md) |
+
+Run `make fixture` to start the explorer's sample PostgreSQL database. Run `make workspace-local` for a SQLite workspace without Docker and `make indexer-local` in a second terminal for content indexing. `make help` lists all targets.
+
+The Node package and lockfile live in `part1/`. The Django app, Python requirements, and Docker image live in `part2/performant-filesystem/`. The root `compose.yaml` provides the entry point for the workspace's Docker stack.
+
+See the [scalability spec](docs/scalability-spec.md) for the changes and verification across both apps.
 
 ## Assessment instructions
 

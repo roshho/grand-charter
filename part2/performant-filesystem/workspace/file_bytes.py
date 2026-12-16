@@ -7,6 +7,7 @@ from django.utils.http import http_date
 
 from .blob_cache import hot_files
 from .storage import open_blob
+from .storage_metrics import file_response_bytes
 
 
 def open_item_blob(item, *, cache=False):
@@ -85,4 +86,4 @@ def file_response(request, item, source, *, content_type, as_attachment=False, v
     response["Last-Modified"] = http_date(modified)
     response["Cache-Control"] = "private, no-store"
     response["X-Content-Type-Options"] = "nosniff"
-    return response
+    return file_response_bytes(request, response)

@@ -6,7 +6,10 @@ Run the workload from `part2/performant-filesystem` with the Compose stack runni
 python3 scripts/stress.py --small
 python3 scripts/stress.py
 python3 scripts/stress.py --multi-user --index-timeout 480
+python3 scripts/stress.py --multi-user --compare-pages
 ```
+
+`--compare-pages` measures the first legacy and cursor pages over the same authorized corpus after the transfers. It verifies their shared results and reports latency, rows returned, and HTTP response bytes. It also compares scoped, selective and broad prefixes in combined and filename-only search. See the [scalability spec](../../../docs/scalability-spec.md) for results and the deep-page index plan.
 
 ## Recorded results
 
@@ -25,7 +28,7 @@ Container memory peaks were 798 MiB for web, 72 MiB for the indexer, and 131 MiB
 
 A separate reader check found all 10,000 documents through a direct share in 329 ms. Results omitted the private parent path. After batching the permission and breadcrumb lookups, a reader's 50-result search on that corpus dropped from 254 PostgreSQL queries to 5. One HTTP diagnostic measured about 862 ms before batching and 261 ms after.
 
-The filename trigram index remains deferred. PostgreSQL skipped the candidate index in the combined filename and content query. Combining candidates with `UNION ALL` reduced one selective filename query from 65 ms to 17 ms and increased a broad filename query from 116 ms to 6.6 seconds. A version with separate subqueries showed mixed results. Filename matching still uses a case-insensitive substring search, and document text uses the existing PostgreSQL full-text index.
+The original combined search experiment left the trigram index disabled. PostgreSQL skipped the candidate index in the combined filename and content query. Combining candidates with `UNION ALL` reduced one selective filename query from 65 ms to 17 ms and increased a broad filename query from 116 ms to 6.6 seconds. A version with separate subqueries showed mixed results. Document text uses the PostgreSQL full-text index. The newer standalone filename modes support an indexed prefix and an optional trigram index for substring matching.
 
 `--multi-user` uses the `writer` and `admin` accounts for simultaneous uploads and the `reader` account for downloads, browsing, and search. To compare fixed indexer counts with the current supervisor, select a fixed count on the **Indexing** page in each fresh Compose project. Record time to finish the indexing backlog and browse and search latency during transfers.
 

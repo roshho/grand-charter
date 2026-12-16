@@ -2,15 +2,16 @@
 
 ## Start with Docker Compose
 
-Install Docker with the Compose v2 plugin and start the Docker daemon. The default setup uses local ports **8000** for the workspace and **9980** for the Collabora editor.
+Install Docker with the Compose v2.20 or newer plugin and start the Docker daemon. The default setup uses local ports **8000** for the workspace and **9980** for the Collabora editor.
 
 Run this from the repository root.
 
 ```sh
-cd part2/performant-filesystem
-docker compose up -d --build --wait
+make workspace
 docker compose ps
 ```
+
+Optional upload and cache settings go in the root `.env`. Run `make env` to create it from the template.
 
 Open [the workspace](http://localhost:8000) in desktop Chrome. The web service applies migrations and seeds the demo accounts and the **Drafts**, **Signed**, and **Private** folders. The indexer processes uploads in the background.
 
@@ -39,7 +40,7 @@ docker compose ps
 docker compose logs --tail=100 db web indexer collabora
 ```
 
-From `part2/performant-filesystem`, stop the stack with the command below. PostgreSQL metadata and uploaded files persist in the named Docker volumes.
+From the repository root, stop the stack with the command below. PostgreSQL metadata and uploaded files persist in the named Docker volumes.
 
 ```sh
 docker compose down
@@ -47,9 +48,9 @@ docker compose down
 
 ## Develop locally without Docker
 
-Use Python **3.12–3.14** on Linux or macOS. The Docker image uses Python 3.14. This quick start uses SQLite and supports running the workspace and its indexer. Use the Compose stack for PostgreSQL full-text search and a running Collabora editor. Legacy `.doc` text extraction uses `antiword` or `catdoc`, both installed in the Docker image. [Django 6.0 Python compatibility](https://docs.djangoproject.com/en/6.0/releases/6.0/#python-compatibility)
+Use Python **3.12–3.14** with `venv` support on Linux or macOS. The Docker image uses Python 3.14. This quick start uses SQLite and supports running the workspace and its indexer. Use the Compose stack for PostgreSQL full-text search and a running Collabora editor. Legacy `.doc` text extraction uses `antiword` or `catdoc`, both installed in the Docker image. [Django 6.0 Python compatibility](https://docs.djangoproject.com/en/6.0/releases/6.0/#python-compatibility)
 
-Run these commands from `part2/performant-filesystem`.
+From the repository root, run `make setup` once and then `make workspace-local`. Run `make indexer-local` in another terminal to test content search. To run the setup and startup commands directly, use `part2/performant-filesystem` as your working directory.
 
 ```sh
 python3 -m venv .venv
@@ -79,6 +80,10 @@ python3 scripts/stress.py --small
 ```
 
 The stress script requires Python 3 on the host and uses the running indexer. It creates a uniquely named folder and reports upload, download, browse, and search timings. See the [full workloads and recorded results](docs/benchmarks.md).
+
+Folder pages show up to 100 entries and search pages show up to 50 matches. API clients can request the same paging behavior with `?cursor=` and follow the returned `next_cursor` or `previous_cursor`. Include the original search filters on follow-up requests. Cursor links expire after 24 hours. Use one `DJANGO_SECRET_KEY` across web replicas so links work on any replica.
+
+Use **Search this folder** to include descendants within a selected folder. Choose **Start of filename** for prefix matching or **Anywhere in filename** for substring matching. The API accepts `folder=<uuid>`, `mode=name`, and `mode=name_contains`. Large member ZIP downloads show a preparation status while the archive worker builds the file. [Worker and archive setup](docs/operations.md)
 
 ## Code layout
 

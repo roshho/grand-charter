@@ -9,6 +9,8 @@ const nodeHeight = 56;
 const columnWidth = 280;
 const rowHeight = 84;
 const padding = 28;
+const MAX_GRAPH_NODES = 500;
+const MAX_GRAPH_EDGES = 1000;
 
 function svg(tag, attributes) {
   const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -95,7 +97,28 @@ function overviewColumns(nodes, edges) {
   return columns;
 }
 
-export function createRelationshipGraph(panel, { onFocus, onSuggest, onProfile }) {
+function boundedGraph(seeds, allEdges) {
+  const seedIds = new Set(seeds.map(relationKey));
+  const nodes = new Map(seeds.slice(0, MAX_GRAPH_NODES).map(relation => [relationKey(relation), relation]));
+  const edges = [];
+  let truncated = seeds.length > nodes.size;
+  for (const edge of allEdges) {
+    const from = relationKey(edge.from);
+    const to = relationKey(edge.to);
+    if (!seedIds.has(from) && !seedIds.has(to)) continue;
+    const additional = Number(!nodes.has(from)) + Number(from !== to && !nodes.has(to));
+    if (edges.length === MAX_GRAPH_EDGES || nodes.size + additional > MAX_GRAPH_NODES) {
+      truncated = true;
+      continue;
+    }
+    if (!nodes.has(from)) nodes.set(from, edge.from);
+    if (!nodes.has(to)) nodes.set(to, edge.to);
+    edges.push(edge);
+  }
+  return { nodes, edges, truncated };
+}
+
+export function createRelationshipGraph(panel, { onFocus, onSuggest, onProfile, onReview }) {
   const select = panel.querySelector('#graph-relation');
   const search = panel.querySelector('#graph-search');
   const focusButton = panel.querySelector('#graph-focus');
@@ -138,14 +161,24 @@ export function createRelationshipGraph(panel, { onFocus, onSuggest, onProfile }
     return snapshot.relations.filter(relation => !scope || relation.schema === scope);
   }
 
-  function populatePicker() {
+  function matchingRelations() {
     const query = search.value.trim().toLowerCase();
-    const options = visibleRelations().filter(relation => qualified(relation).toLowerCase().includes(query));
+    return visibleRelations().filter(relation => qualified(relation).toLowerCase().includes(query));
+  }
+
+  function populatePicker() {
+    const matches = matchingRelations();
+    const options = matches.slice(0, MAX_GRAPH_NODES);
+    const focused = matches.find(relation => relationKey(relation) === focusId);
+    if (focused && !options.includes(focused)) options[MAX_GRAPH_NODES - 1] = focused;
     select.replaceChildren(...options.map(relation => new Option(qualified(relation), relationKey(relation))));
     if (!options.some(relation => relationKey(relation) === focusId)) {
       select.prepend(new Option(options.length ? 'Select a matching relation' : 'No matching relations', ''));
       select.value = '';
     } else select.value = focusId;
+    if (matches.length > options.length) {
+      select.append(Object.assign(new Option('Search to find more relations', ''), { disabled: true }));
+    }
     select.disabled = !options.length;
   }
 
@@ -290,6 +323,7 @@ export function createRelationshipGraph(panel, { onFocus, onSuggest, onProfile }
       button.setAttribute('aria-pressed', String(reviewStatus(result) === decision));
       button.addEventListener('click', () => {
         reviews.set(key, { ...result, reviewStatus: decision });
+        onReview([...reviews.values()]);
         render();
         [...suggestions.querySelectorAll('button')].find(candidate =>
           candidate.dataset.suggestion === key && candidate.dataset.decision === decision)?.focus();
@@ -335,19 +369,24 @@ export function createRelationshipGraph(panel, { onFocus, onSuggest, onProfile }
       renderSuggestions();
       return;
     }
-    viewport.hidden = false;
+    const matches = overview ? matchingRelations() : [focused];
+    if (overview && matches.includes(focused) && matches.indexOf(focused) >= MAX_GRAPH_NODES) {
+      matches.splice(matches.indexOf(focused), 1);
+      matches.unshift(focused);
+    }
     const allEdges = [...declared, ...suggestedEdges(reviewedCandidates())];
-    let edges;
+    const { nodes, edges, truncated } = boundedGraph(matches, allEdges);
+    viewport.hidden = nodes.size === 0;
+    if (!nodes.size) {
+      canvas.replaceChildren();
+      status.textContent = 'No matching relations.';
+      renderEdges([]);
+      renderSuggestions();
+      return;
+    }
     if (overview) {
-      const nodes = new Map(visibleRelations().map(relation => [relationKey(relation), relation]));
-      edges = allEdges.filter(edge => nodes.has(relationKey(edge.from)) || nodes.has(relationKey(edge.to)));
-      for (const { from, to } of edges) {
-        if (!nodes.has(relationKey(from))) nodes.set(relationKey(from), from);
-        if (!nodes.has(relationKey(to))) nodes.set(relationKey(to), to);
-      }
       draw(overviewColumns(nodes, edges), edges);
     } else {
-      edges = allEdges.filter(edge => relationKey(edge.from) === focusId || relationKey(edge.to) === focusId);
       const before = new Map();
       const after = new Map();
       for (const { from, to } of edges) {
@@ -366,6 +405,10 @@ export function createRelationshipGraph(panel, { onFocus, onSuggest, onProfile }
       `No declared foreign keys for this ${overview ? 'selection' : 'relation'}`;
     status.textContent = [declaredLabel, suggestedCount && `${suggestedCount} suggested`,
       approvedCount && `${approvedCount} approved`].filter(Boolean).join(' · ') + '.';
+    if (truncated) {
+      status.textContent += ` Showing ${nodes.size} relations and ${edges.length} relationships. ` +
+        (overview ? 'Narrow the search to see other relations.' : 'Focus another relation to explore its relationships.');
+    }
     renderEdges(edges);
     renderSuggestions();
   }
@@ -380,7 +423,10 @@ export function createRelationshipGraph(panel, { onFocus, onSuggest, onProfile }
   }
 
   select.addEventListener('change', () => focus(select.value));
-  search.addEventListener('input', populatePicker);
+  search.addEventListener('input', () => {
+    populatePicker();
+    if (overview) render();
+  });
   focusButton.addEventListener('click', () => { overview = false; render(); });
   overviewButton.addEventListener('click', () => { overview = true; render(); });
   suggestButton.addEventListener('click', requestSuggestions);
@@ -401,7 +447,7 @@ export function createRelationshipGraph(panel, { onFocus, onSuggest, onProfile }
   });
 
   return {
-    show(nextSnapshot, nextScope, selected) {
+    show(nextSnapshot, nextScope, selected, savedReviews = []) {
       if (nextSnapshot !== snapshot) {
         snapshot = nextSnapshot;
         overview = false;
@@ -409,6 +455,7 @@ export function createRelationshipGraph(panel, { onFocus, onSuggest, onProfile }
         pending = null;
         reports.clear();
         reviews.clear();
+        for (const review of savedReviews) reviews.set(suggestionKey(review), review);
         profiles.clear();
         search.value = '';
         relations = new Map(snapshot.relations.map(relation => [relationKey(relation), relation]));
@@ -423,7 +470,7 @@ export function createRelationshipGraph(panel, { onFocus, onSuggest, onProfile }
       render();
     },
     review(currentSnapshot) {
-      if (currentSnapshot !== snapshot) return [];
+      if (currentSnapshot !== snapshot) return null;
       return reviewedCandidates();
     }
   };

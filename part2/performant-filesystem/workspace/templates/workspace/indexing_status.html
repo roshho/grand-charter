@@ -12,11 +12,11 @@
 <section aria-labelledby="workers-title">
   <h2 id="workers-title">Workers</h2>
   {% if status.online %}
-  <p class="meta">{{ status.workers|length }} running · target {{ status.target_workers }}</p>
+  <p class="meta">{{ status.workers|length }} running{% if status.distributed %} · externally scaled{% elif status.target_workers %} · target {{ status.target_workers }}{% endif %}</p>
   {% if status.workers %}
   <ul class="toolbar indexing-workers">
     {% for worker in status.workers %}
-    <li class="panel"><strong>PID {{ worker.pid }}</strong><span>{{ worker.state }}</span></li>
+    <li class="panel"><strong>{% if worker.host %}{{ worker.host }} · {% endif %}PID {{ worker.pid }}</strong><span>{{ worker.state }}</span></li>
     {% endfor %}
   </ul>
   {% endif %}

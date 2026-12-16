@@ -1,6 +1,6 @@
 # Performant filesystem architecture
 
-This design implements [the Part 2 spec](../.scratch/spec.md). The filesystem runs a Django web service and an indexing supervisor from the same codebase. PostgreSQL owns the folder tree, permissions, current file versions, and pending work. A Docker volume holds file bytes. Collabora is a separate local service for Word editing.
+This design implements [the Part 2 spec](../.scratch/spec.md). The filesystem runs a Django web service and an indexing supervisor from the same codebase. PostgreSQL owns the folder tree, permissions, current file versions, and pending work. A Docker volume or a private S3-compatible bucket holds file bytes. Collabora is a separate local service for Word editing.
 
 ## Usage
 
@@ -28,7 +28,7 @@ These are application contracts. HTTP adapters translate them into requests and 
 
 | Concept | Representation and invariant |
 | --- | --- |
-| Workspace | One fixed root folder. Its database row serializes short mutations of the tree, access rules, and file metadata. |
+| Workspace | One fixed root folder. Its database row coordinates tree and access changes with file and folder publication. |
 | Item | A stable ID, name, and parent folder ID. A Folder contains items. A File points to one current Content revision. Enforce unique sibling names across files and folders. |
 | Content | File ID, revision, opaque disk key, byte count, and format. Bytes for a published revision are immutable. A save publishes a new revision under the same file ID. |
 | Viewer | A signed-in member or an anonymous guest backed by a specific active link. Write commands accept a member. Admin-only commands manage access and guest links. |
@@ -90,6 +90,10 @@ A guest link grants read access within its own scope. A file link has a single t
 
 A move uses one transaction. Lock the workspace row, then check effective Write on the item and on both parents. Resolve a name conflict by skipping or choosing the next free numbered name. Check for cycles and for newly reachable guest links before changing the parent. A confirmation covers the fact that the move will expose the item through guest links at its destination. Recheck authorization and guest scope when the confirmed request arrives. Keep grants, guest links, and exclusions keyed to their items. A person with access only through the old path loses it at commit.
 
+PostgreSQL publication takes a key-share lock on the workspace row, then a no-key-update lock on its destination folder or file. Independent destinations can publish concurrently. Moves, renames, deletes, and permission changes take an exclusive row lock on the workspace. [PostgreSQL row lock modes](https://www.postgresql.org/docs/17/explicit-locking.html#LOCKING-ROWS)
+
+Folder pages read the inherited access once for the parent and apply direct overrides as each child is considered. The folder ordering index covers parent, kind, name, and ID. Search and folder cursors use the sort fields and item ID, bind to the member and current filters, and reevaluate access on each request.
+
 Folder deletion checks Write on the affected items and the parent being changed. Apply the deletion in one transaction after confirmation. A permission failure exposes no names from unreadable descendants.
 
 ## Upload, publication, and retry
@@ -100,6 +104,8 @@ Folder deletion checks Write on the affected items and the parent being changed.
 4. A truncated body or failed publication leaves the previous file state intact. A late name conflict returns a specific result so the browser can ask for Skip or Keep both. Retrying a failed transfer starts at byte zero. A completed folder plan can contain some failed file transfers and their retry actions.
 
 Flush staged bytes and install the blob with an atomic rename on the same volume. Flush the directory change before committing the pointer. A crash between installation and commit can leave an unreferenced blob. Reclaim abandoned, superseded, and deleted bytes with a maintenance task while web and worker processes are stopped. This gives in-flight transfers and edits a stable view of any revision they opened.
+
+In object-storage mode, large browser uploads send checksum-signed parts directly to the bucket. The accepted upload entry holds the bucket upload ID. When a user reselects a file after reloading the same tab, the browser checks the part digests against storage or its saved receipts and sends the missing parts. The server verifies part lengths and completes the object outside the workspace lock. It rechecks Write and resolves naming conflicts inside the publication transaction. A retry can publish an object whose completion response was interrupted. New and historical blobs share the same storage reader. [S3 multipart upload](https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html)
 
 ## Download and preview
 
@@ -116,6 +122,8 @@ Cache small immutable blobs after repeat reads, behind the preview or download p
 ## Search and indexing
 
 Catalog publication makes the filename searchable immediately. The search query combines a case-insensitive filename match and PostgreSQL full-text matches for the current revision. Apply the same named-member access query before producing pages, counts, and excerpts. Combine keyword search with type and byte-size filters. Use a GIN index over extracted text and measure filename queries against the 10,000-item fixture. [PostgreSQL full-text indexes](https://www.postgresql.org/docs/current/textsearch-indexes.html)
+
+Keyword results put exact filename matches first, followed by filename fragments and then content-only matches. Names and IDs break ties across pages.
 
 The worker claims a job with a short transaction and a recoverable lease. It reuses its database connection while draining the queue and releases it before sleeping with no work or after a disconnect. Extract text outside the transaction. Read UTF-8 text, extract text from DOCX and selectable PDF pages, and use a local DOC reader such as Antiword for binary Word files. Bound parsing time, output, and memory. Commit the extracted text only if the item still points at the job's revision. Search stops using the old revision as soon as a save commits. Extraction failure leaves the filename available and reports the indexing failure. Expired claims can be retried after restart. [PostgreSQL queue locking](https://www.postgresql.org/docs/current/sql-select.html#SQL-FOR-UPDATE-SHARE), [Debian Antiword package](https://packages.debian.org/stable/antiword)
 

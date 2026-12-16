@@ -3,9 +3,28 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import test from 'node:test';
 import pg from 'pg';
+import { readTransaction } from '../backend/postgres.js';
 import { compareSnapshots } from '../frontend/snapshot-diff.js';
+import { schemaContext } from '../frontend/query-context.js';
 
-const connection = 'postgres://explorer:explorer_fixture_password@127.0.0.1:55432/schema_explorer_test';
+const connection = `postgres://explorer:explorer_fixture_password@127.0.0.1:${process.env.SCHEMA_EXPLORER_FIXTURE_PORT ?? 55432}/schema_explorer_test`;
+
+test('opt-in catalog connections reuse a clean transaction and discard failed sessions', async () => {
+  const previous = process.env.EXPLORER_REUSE_CONNECTIONS;
+  process.env.EXPLORER_REUSE_CONNECTIONS = '1';
+  const session = async client => (await client.query("SELECT pg_backend_pid() AS pid, current_setting('search_path') AS path")).rows[0];
+  try {
+    const first = await readTransaction(connection, session, { reuse: true });
+    assert.deepEqual(await readTransaction(connection, session, { reuse: true }), first);
+    assert.equal(first.path, 'pg_catalog');
+    assert.notEqual((await readTransaction(connection, session)).pid, first.pid);
+    await assert.rejects(readTransaction(connection, client => client.query('SELECT 1/0'), { reuse: true }), /division by zero/);
+    assert.notEqual((await readTransaction(connection, session, { reuse: true })).pid, first.pid);
+  } finally {
+    if (previous === undefined) delete process.env.EXPLORER_REUSE_CONNECTIONS;
+    else process.env.EXPLORER_REUSE_CONNECTIONS = previous;
+  }
+});
 
 test('the explorer serves the frontend and reads a real PostgreSQL fixture', { timeout: 30_000 }, async t => {
   const server = spawn(process.execPath, ['backend/server.js'], {
@@ -39,7 +58,7 @@ test('the explorer serves the frontend and reads a real PostgreSQL fixture', { t
   const generate = await post('generate', { question: 'Count accounts.', metadata: { relations: ['public.accounts'] } });
   assert.equal(generate.status, 400);
   assert.match((await generate.json()).error, /Set AI_GATEWAY_API_KEY/);
-  for (const path of ['/app.js', '/query-context.js', '/snapshot-diff.js', '/snapshot-history.js',
+  for (const path of ['/app.js', '/query-context.js', '/snapshot-diff.js', '/snapshot-history.js', '/join-reviews.js',
     '/relationship-profile.js', '/style.css']) {
     assert.equal((await fetch(origin + path)).status, 200, path);
   }
@@ -101,6 +120,32 @@ test('the explorer serves the frontend and reads a real PostgreSQL fixture', { t
   assert.equal(shape.variants[0].properties.find(field => field.name === 'flags').optional, true);
   assert.ok(!JSON.stringify(snapshot).includes('fixture-sample-value'));
 
+  const catalogOnly = await (await post('schema', { includeInterfaces: false })).json();
+  assert.deepEqual(catalogOnly.snapshot.relations, snapshot.relations);
+  assert.deepEqual(catalogOnly.snapshot.interfaces, []);
+  const writer = new pg.Client({ connectionString: connection });
+  await writer.connect();
+  try {
+    await writer.query('CREATE TABLE public.catalog_refresh_probe (id bigint)');
+    const cached = await (await post('schema', { includeInterfaces: false })).json();
+    assert.equal(cached.snapshot.capturedAt, catalogOnly.snapshot.capturedAt);
+    assert.ok(!cached.snapshot.relations.some(relation => relation.name === 'catalog_refresh_probe'));
+    const fresh = await (await post('schema', { includeInterfaces: false, refresh: true })).json();
+    assert.ok(fresh.snapshot.relations.some(relation => relation.name === 'catalog_refresh_probe'));
+  } finally {
+    await writer.query('DROP TABLE IF EXISTS public.catalog_refresh_probe');
+    await writer.end();
+  }
+  const sampled = await (await post('interfaces')).json();
+  assert.deepEqual(sampled.interfaces, snapshot.interfaces);
+  assert.ok(sampled.interfacesSampledAt);
+  const scoped = await (await post('interfaces', { scope: { schema: 'catalog_fixture', table: 'projects' } })).json();
+  assert.deepEqual(scoped.interfaces, sampled.interfaces.filter(item => item.schema === 'catalog_fixture' && item.table === 'projects'));
+  assert.ok(scoped.interfaces.every(item => item.table === 'projects'));
+  const scopedSchema = await (await post('interfaces', { scope: { schema: 'catalog_fixture' } })).json();
+  assert.deepEqual(scopedSchema.interfaces, sampled.interfaces.filter(item => item.schema === 'catalog_fixture'));
+  assert.equal((await post('interfaces', { scope: { table: 'projects' } })).status, 400);
+
   const query = await post('query', {
     sql: "SELECT current_setting('transaction_read_only') AS read_only, n FROM generate_series(1, 101) AS n"
   });
@@ -113,6 +158,15 @@ test('the explorer serves the frontend and reads a real PostgreSQL fixture', { t
   assert.equal((await post('query', { sql: 'SELECT 1; SELECT 2' })).status, 400);
   assert.equal((await post('query', { sql: 'SELECT id FROM catalog_fixture.projects FOR UPDATE' })).status, 400);
   assert.equal((await post('query', { sql: 'SELECT 1' }, 'http://example.invalid')).status, 403);
+
+  await t.test('overloaded reads return a retryable response and capacity recovers', async () => {
+    const burst = await Promise.all(Array.from({ length: 5 }, () => post('query', { sql: 'SELECT pg_sleep(3)' })));
+    assert.equal(burst.filter(response => response.status === 200).length, 4);
+    const busy = burst.find(response => response.status === 503);
+    assert.equal(busy?.headers.get('retry-after'), '2');
+    assert.match((await busy.json()).error, /busy/);
+    assert.equal((await post('query', { sql: 'SELECT 1' })).status, 200);
+  });
 
   await t.test('profile patient detail tables, repeatable rows, and the provider bridge', async () => {
     const focus = { schema: 'patient_fixture', name: 'patients' };
@@ -168,6 +222,13 @@ test('the explorer serves the frontend and reads a real PostgreSQL fixture', { t
       target: { schema: 'suggestion_fixture', name: 'projects', column: 'id' },
       status: 'checked', checkedKeys: 31, matchedKeys: 30
     }]);
+    const approval = { ...result.suggestions[0], reviewStatus: 'approved' };
+    const context = schemaContext(snapshot, '', 'Count suggestion_fixture.notes.', [approval]);
+    assert.deepEqual(context.approvedJoins, [{
+      id: 'join-1',
+      equality: '"suggestion_fixture"."notes"."project_id" = "suggestion_fixture"."projects"."id"'
+    }]);
+    assert.ok(!schemaContext(snapshot, 'isolated_fixture', 'Count notes.', [approval]).approvedJoins);
 
     const crossingScope = await post('join-suggestions', { ...scope, schema: 'catalog_fixture' });
     assert.equal(crossingScope.status, 400);

@@ -7,9 +7,9 @@
     "node": ">=22.9"
   },
   "scripts": {
-    "start": "node --env-file-if-exists=.env backend/server.js",
+    "start": "node --import ./load-env.js backend/server.js",
     "test": "node --test test/explorer.test.js",
-    "eval:text-to-sql": "node --env-file-if-exists=.env test/text-to-sql.eval.js",
+    "eval:text-to-sql": "node --import ./load-env.js test/text-to-sql.eval.js",
     "test:integration": "node --test test/postgres.integration.js",
     "test:browser": "node --test test/relationships.browser.js"
   },

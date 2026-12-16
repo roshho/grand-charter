@@ -5,6 +5,7 @@ from threading import Lock
 from django.conf import settings
 
 from .storage import open_blob
+from .storage_metrics import count
 
 
 class HotFileCache:
@@ -18,17 +19,20 @@ class HotFileCache:
 
     def open(self, blob, size):
         if not 0 < size <= self.max_file_bytes:
+            count("hot_cache_bypasses")
             return open_blob(blob)
         key = (settings.DATA_ROOT, blob)
         with self.lock:
             if key in self.entries:
                 self.entries.move_to_end(key)
+                count("hot_cache_hits")
                 return BytesIO(self.entries[key])
             seen = key in self.recent
             self.recent[key] = None
             self.recent.move_to_end(key)
             if len(self.recent) > 512:
                 self.recent.popitem(last=False)
+        count("hot_cache_misses")
         if not seen:
             return open_blob(blob)
 

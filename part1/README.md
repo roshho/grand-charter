@@ -4,7 +4,7 @@
 
 Install Node.js **22.9 or newer** and npm. Use a PostgreSQL **14 or newer** server you can reach, or start the sample database below.
 
-From the repository root, run these commands and leave the process running.
+From the repository root, run `make setup` once and then `make explorer`. To set up and run just the explorer directly, use these commands and leave the process running.
 
 ```sh
 cd part1
@@ -17,7 +17,7 @@ Open [Schema Explorer](http://127.0.0.1:4173), paste a PostgreSQL connection URL
 
 ### Try the sample database
 
-With Docker running and Docker Compose v2 installed, open a second terminal in `part1` and start the PostgreSQL 16 fixture. It loads sample data automatically and listens on local port `55432`.
+With Docker running and Docker Compose v2 installed, run `make fixture` from the repository root. The PostgreSQL 16 fixture loads sample data automatically and listens on local port `55432`. The direct command from `part1` is below.
 
 ```sh
 docker compose -f test/compose.yaml up -d --wait
@@ -35,7 +35,7 @@ To try the patient example, focus `patient_fixture.patients` in **Relationship g
 
 ### Local settings
 
-Set these values in `part1/.env` or in the shell before running `npm start`. Restart the explorer after changing them.
+Run `make env` from the repository root to create `.env` from [.env.example](../.env.example). Set these values in the root `.env` and restart the explorer. An existing `part1/.env` overrides the root file. Shell variables take precedence over both files.
 
 | Variable | When to set it |
 | --- | --- |
@@ -43,6 +43,7 @@ Set these values in `part1/.env` or in the shell before running `npm start`. Res
 | `PGSSLROOTCERT` | Give the path to a PEM certificate bundle if your remote PostgreSQL server uses a private CA. |
 | `AI_GATEWAY_API_KEY` | Enable text-to-SQL drafting with a Vercel AI Gateway key. |
 | `AI_GATEWAY_MODEL` | Override the default `openai/gpt-4.1-mini`. Choose a Gateway model that supports structured output. |
+| `EXPLORER_REUSE_CONNECTIONS` | Set to `1` to reuse authenticated connections for repeated catalog-only reads. |
 
 The explorer listens on loopback and keeps the connection URL in memory for the active tab. It verifies TLS on remote connections and uses the AWS certificate bundle for RDS unless `PGSSLROOTCERT` is set. If the connection fails, check that the server is reachable and that the URL includes a username and database name. If the database is empty, check the database picker.
 
@@ -50,13 +51,15 @@ The explorer listens on loopback and keeps the connection URL in memory for the 
 
 - Browse tables, views, columns, foreign keys, indexes, enums, sequences, routines, triggers, and row security policies. **Download JSON** exports the selected database. **Compare** lists changes against an earlier export.
 - **Schema review** reports enum types with matching labels or no recorded dependents, enum labels that differ only by case or spacing, matching ordinary B-tree indexes, and invalid indexes. The JSON export includes the findings and suggested actions. Check application queries and business meanings before planning a migration.
-- **Interfaces** shows structural types observed in JSON and JSONB fields. Sampling reads up to 25 rows per eligible relation and skips values over 16 KiB. The export contains property shapes and sampling coverage. Declared application interfaces require the application’s source code.
-- **Relationship graph** shows incoming and outgoing foreign keys, including ordered column pairs and validation status. Switch to **Schema overview** to browse the selected schema.
+- **Interfaces** samples JSON and JSONB shapes on demand. Select a schema or choose a relation first to sample that selection. Each sample reads up to 25 rows per eligible relation and skips values over 16 KiB. Downloading or saving a snapshot requests full-database sampling and records its time and coverage. Declared application interfaces require the application’s source code.
+- **Relations** shows up to 100 matches per page. **Relationship graph** shows incoming and outgoing foreign keys, including ordered column pairs and validation status. Use **Schema overview** and its search to explore schemas beyond the 500-node and 1,000-edge drawing limits.
 - **Check rows and cardinality** in the focused graph counts up to 250 rows visible to the connected role for the selected table and its direct neighbors. It distinguishes foreign keys with an enforced unique source key from keys that allow repeated children. **Also references** shows where a child connects to another parent. The check returns aggregate counts and key definitions.
 - **Compare snapshots** can save a capture in the current browser for the combination of database host, port, database, and role. Use **Refresh schema** to get a new capture, then select an earlier saved snapshot or upload an export. Diffs show recorded view dependencies, enum columns, and referencing foreign keys when available. Saved snapshots include catalog metadata and stay in that browser.
-- **Suggest joins** checks plausible single-column joins using up to 250 source rows per candidate. You can approve or dismiss suggestions after reviewing the matches. The export contains the current review under `suggestedRelationships` when available. Analyzing a fresh snapshot clears the review.
+- **Suggest joins** checks plausible single-column joins using up to 250 source rows per candidate. Approvals and dismissals are kept in the browser for the connected host, database, and role while the reviewed columns and target unique index definitions still match. The export includes the review under `suggestedRelationships`.
 
 ### Text to SQL
+
+SQL drafts can use approved joins between tables in the selected context. The draft shows the approved joins it cites. Editing the SQL clears those draft citations.
 
 Set `AI_GATEWAY_API_KEY` as shown above and restart the explorer. The AI SDK sends the question and relevant table, column, foreign-key, and enum metadata to AI Gateway. In large catalogs, mention a table or column name to help the explorer select relevant tables and their join neighbors. If a name is ambiguous, qualify it with the schema. Review or edit the draft before running it. The explorer executes it in a read-only transaction with a 10-second statement timeout and a 100-row preview. [Create an AI Gateway API key](https://vercel.com/docs/ai-gateway/getting-started#create-an-api-key)
 
@@ -91,7 +94,11 @@ npm run test:browser
 
 If Chrome is already installed, you can point `AGENT_BROWSER_EXECUTABLE_PATH` at its executable when running the browser tests. [Use an existing Chrome installation](https://agent-browser.dev/installation#custom-browser)
 
-The integration suite checks extraction, read-only query limits, and join evidence against PostgreSQL. The browser suite covers relationship diagrams, edge details, and review export, including a 460-relation schema.
+The integration suite checks extraction, read-only query limits, and join evidence against PostgreSQL. The browser suite covers relationship diagrams, edge details, and review export, including a 560-relation schema.
+
+The explorer can reuse a structural capture of the same connection for 45 seconds. **Refresh schema** requests a fresh capture. The server allows eight concurrent PostgreSQL reads and up to four for one host and port. Saturated clients receive a retry hint. SQL previews contain up to 100 rows within a 512 KiB response budget.
+
+Optional connection reuse retains up to eight idle catalog connections across identities. It closes idle connections after 10 seconds and retires each connection after 30 seconds. SQL previews and interface sampling use fresh sessions. Benchmark a running fixture with `node test/connection.bench.js`. Set `EXPLORER_BENCHMARK_URL` for another reachable database or `EXPLORER_BENCHMARK_ONE_WAY_MS` to add transport delay to the loopback fixture.
 
 Stop the explorer with **Ctrl+C**. To remove the disposable fixture, run the following command. PostgreSQL fixture data is recreated on the next start.
 

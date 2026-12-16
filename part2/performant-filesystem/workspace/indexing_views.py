@@ -8,8 +8,8 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
-from .indexing import HEARTBEAT_STALE_AFTER, index_pool, queue_pressure, retry_failed_index
-from .search_models import IndexJob, IndexPool
+from .indexing import HEARTBEAT_STALE_AFTER, REPLICA_STALE_AFTER, index_pool, queue_pressure, retry_failed_index
+from .search_models import IndexJob, IndexPool, IndexReplica
 
 
 def require_index_admin(request):
@@ -21,7 +21,11 @@ def indexing_status():
     now = timezone.now()
     pool = index_pool()
     online = bool(pool.heartbeat_at and now - pool.heartbeat_at <= HEARTBEAT_STALE_AFTER)
-    reported = pool.workers if online else []
+    replicas = [
+        {"id": str(replica.pk), "host": replica.host, "pid": replica.pid, "draining": False}
+        for replica in IndexReplica.objects.filter(heartbeat_at__gte=now - REPLICA_STALE_AFTER).order_by("host", "pid")
+    ]
+    reported = (pool.workers if online else []) + replicas
     jobs = queue_pressure(now)
     busy_ids = {
         str(worker_id) for worker_id in IndexJob.objects.filter(
@@ -40,7 +44,8 @@ def indexing_status():
     failed = IndexJob.objects.filter(state=IndexJob.State.FAILED)
     failures = failed.order_by("-finished_at", "-id").values("id", "item__name", "document_format", "failure_reason")[:20]
     return {
-        "online": online, "workers": workers, "requested_workers": pool.requested_workers,
+        "online": online or bool(replicas), "workers": workers, "requested_workers": pool.requested_workers,
+        "distributed": bool(replicas),
         "min_workers": pool.min_workers, "max_workers": pool.max_workers,
         "target_workers": pool.target_workers if online else None,
         "waiting": jobs["waiting"], "indexing": jobs["indexing"], "failed": failed.count(),

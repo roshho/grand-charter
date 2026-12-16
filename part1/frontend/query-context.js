@@ -15,7 +15,7 @@ function terms(text) {
     });
 }
 
-function findRelations(candidates, question) {
+function findRelations(candidates, question, reviews) {
   if (candidates.length <= MAX_RELATIONS) return candidates;
 
   const words = terms(question);
@@ -40,6 +40,12 @@ function findRelations(candidates, question) {
     qualified(table.schema, table.name),
     new Set(table.constraints.filter(key => key.references).map(key => qualified(key.references.schema, key.references.table)))
   ]));
+  for (const { source, target } of reviews) {
+    const from = qualified(source.schema, source.name);
+    const to = qualified(target.schema, target.name);
+    targets.get(from)?.add(to);
+    targets.get(to)?.add(from);
+  }
   const neighbors = candidates.filter(relation => !keys.has(qualified(relation.schema, relation.name))).map(relation => {
     const name = qualified(relation.schema, relation.name);
     const outgoing = new Set(relation.constraints.filter(key => key.references)
@@ -60,7 +66,7 @@ function columnTypeKey(column) {
   return qualified(column.typeSchema, column.typeName);
 }
 
-function describeContext(snapshot, selected, total) {
+function describeContext(snapshot, selected, total, reviews) {
   const names = new Set(selected.map(relation => qualified(relation.schema, relation.name)));
   const types = new Set(selected.flatMap(relation => relation.columns.map(columnTypeKey)));
   const metadata = {
@@ -73,16 +79,24 @@ function describeContext(snapshot, selected, total) {
     enums: snapshot.types.filter(type => type.labels && types.has(qualified(type.schema, type.name)))
       .map(type => [qualified(type.schema, type.name), type.labels])
   };
+  const approved = reviews.filter(({ source, target }) =>
+    names.has(qualified(source.schema, source.name)) && names.has(qualified(target.schema, target.name)));
+  if (approved.length) metadata.approvedJoins = approved.slice(0, 40).map(({ source, target }, index) => ({
+    id: `join-${index + 1}`,
+    equality: `${qualified(source.schema, source.name)}.${quote(source.column)} = ` +
+      `${qualified(target.schema, target.name)}.${quote(target.column)}`
+  }));
   if (selected.length < total) metadata.omittedRelations = total - selected.length;
   return metadata;
 }
 
-export function schemaContext(snapshot, schema, question) {
+export function schemaContext(snapshot, schema, question, joinReviews = []) {
   const candidates = snapshot.relations.filter(relation => !schema || relation.schema === schema);
-  const relevant = findRelations(candidates, question);
+  const approved = joinReviews.filter(review => review.reviewStatus === 'approved');
+  const relevant = findRelations(candidates, question, approved);
   const encoder = new TextEncoder();
   for (let count = relevant.length; count > 0; count--) {
-    const metadata = describeContext(snapshot, relevant.slice(0, count), candidates.length);
+    const metadata = describeContext(snapshot, relevant.slice(0, count), candidates.length, approved);
     if (encoder.encode(JSON.stringify(metadata)).length <= MAX_CONTEXT_BYTES) return metadata;
   }
   if (!candidates.length) throw new Error('Select a schema with tables or views before generating SQL.');

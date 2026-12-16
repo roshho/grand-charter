@@ -82,6 +82,17 @@ class SearchTests(TestCase):
             self.assertIn("spruces", result["snippet"])
             self.assertNotContains(reader.get("/search/", {"q": "spruces"}), "The spruces copy is private.")
 
+    def test_exact_and_partial_filename_matches_precede_content_only_results(self):
+        with TemporaryDirectory() as directory, self.settings(DATA_ROOT=Path(directory)):
+            admin = self.sign_in("admin")
+            self.upload(admin, "Drafts", "Aardvark.txt", b"Orchid grows here.")
+            self.upload(admin, "Drafts", "A-orchid.txt", b"plant notes")
+            self.upload(admin, "Drafts", "orchid", b"exact filename")
+            call_command("index_files", "--once", verbosity=0)
+            reader = self.sign_in("reader")
+            result = reader.get("/api/search/", {"q": "orchid"}).json()["results"]
+            self.assertEqual([item["name"] for item in result], ["orchid", "A-orchid.txt", "Aardvark.txt"])
+
     def test_reader_search_paths_follow_each_share_and_hide_its_private_parent(self):
         with TemporaryDirectory() as directory, self.settings(DATA_ROOT=Path(directory)):
             admin = self.sign_in("admin")

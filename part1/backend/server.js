@@ -1,9 +1,10 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { extractSchema } from './catalog/extract.js';
+import { extractSchema, sampleInterfaces } from './catalog/extract.js';
+import { catalogCache } from './catalog/cache.js';
 import { suggestJoins } from './catalog/join-suggestions.js';
 import { profileRelationships } from './catalog/relationship-profile.js';
-import { InputError } from './input-error.js';
+import { CapacityError, InputError } from './input-error.js';
 import { runSelect } from './query/execute.js';
 import { generateSql } from './query/translate.js';
 
@@ -13,6 +14,7 @@ const assets = new Map(await Promise.all([
   ['/app.js', 'app.js', 'text/javascript'],
   ['/catalog-panels.js', 'catalog-panels.js', 'text/javascript'],
   ['/dom.js', 'dom.js', 'text/javascript'],
+  ['/join-reviews.js', 'join-reviews.js', 'text/javascript'],
   ['/query-context.js', 'query-context.js', 'text/javascript'],
   ['/query-panel.js', 'query-panel.js', 'text/javascript'],
   ['/relationship-graph.js', 'relationship-graph.js', 'text/javascript'],
@@ -62,8 +64,11 @@ function errorMessage(error, route) {
   return 'The database request failed. Check the URL, network access, and TLS certificate.';
 }
 
+const captureCatalog = catalogCache(connection => extractSchema(connection, { includeInterfaces: false }));
 const handlers = new Map([
-  ['/api/schema', body => extractSchema(body.connection)],
+  ['/api/schema', body => body.includeInterfaces === false
+    ? captureCatalog(body.connection, { refresh: body.refresh === true }) : extractSchema(body.connection)],
+  ['/api/interfaces', body => sampleInterfaces(body.connection, body.scope)],
   ['/api/join-suggestions', body => suggestJoins(body.connection, body.source, body.schema)],
   ['/api/relationship-profile', body => profileRelationships(body.connection, body.focus)],
   ['/api/generate', body => generateSql(body.question, body.metadata)],
@@ -98,6 +103,10 @@ const server = createServer(async (request, response) => {
   try {
     json(response, 200, await handler(await readBody(request)));
   } catch (error) {
+    if (error instanceof CapacityError) {
+      response.setHeader('Retry-After', '2');
+      return json(response, 503, { error: error.message });
+    }
     json(response, 400, { error: errorMessage(error, request.url) });
   }
 });

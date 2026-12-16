@@ -131,7 +131,7 @@ ALTER TABLE catalog_fixture.cycle_a ADD CONSTRAINT cycle_a_fk FOREIGN KEY (b_id)
 CREATE SCHEMA large_fixture;
 DO $$
 BEGIN
-  FOR item IN 1..460 LOOP
+  FOR item IN 1..560 LOOP
     EXECUTE format('CREATE TABLE large_fixture.%I (id integer)', 'relation_' || item);
   END LOOP;
 END;

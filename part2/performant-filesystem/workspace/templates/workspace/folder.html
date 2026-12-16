@@ -8,6 +8,7 @@
 </nav>
 <h1>{{ view_title }}</h1>
 <div class="toolbar">
+{% if folder %}<a class="button" href="{% url 'workspace_search' %}?folder={{ folder.id }}">Search this folder</a>{% endif %}
 {% if can_write %}
 <form data-create-folder="{{ folder.id }}" class="toolbar" hidden>
   {% csrf_token %}
@@ -53,12 +54,19 @@
       </tr>
       {% endfor %}
       {% if not items or can_write and writable_ids %}
-      <tr data-empty-folder{% if items %} hidden{% endif %}><td colspan="5" class="empty">{% if folder %}This folder is empty.{% else %}No files or folders have been shared directly with you.{% endif %}</td></tr>
+      <tr data-empty-folder{% if items %} hidden{% endif %}><td colspan="5" class="empty">{% if request.GET.cursor %}No items on this page.{% elif folder %}This folder is empty.{% else %}No files or folders have been shared directly with you.{% endif %}</td></tr>
       {% endif %}
       </tbody>
     </table>
   </div>
 </section>
+{% if page.previous or page.next or request.GET.cursor %}
+<nav aria-label="Folder pages" class="toolbar">
+  {% if page.previous %}<a href="{% querystring cursor=page.previous %}">Previous</a>{% endif %}
+  {% if page.next %}<a href="{% querystring cursor=page.next %}">Next</a>{% endif %}
+  {% if request.GET.cursor and not page.items %}<a href="{% querystring cursor=None %}">First page</a>{% endif %}
+</nav>
+{% endif %}
 {% endblock %}
 {% block scripts %}
 <script src="{% static 'workspace/app.js' %}" defer></script>

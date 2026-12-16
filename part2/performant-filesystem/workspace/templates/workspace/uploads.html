@@ -1,5 +1,5 @@
 {% if can_write %}
-<section class="panel" aria-label="Upload" data-upload-destination="{{ folder.id }}">
+<section class="panel" aria-label="Upload" data-upload-destination="{{ folder.id }}" data-upload-member="{{ request.user.pk }}">
   {% csrf_token %}
   <ul class="items">
     <li class="toolbar">

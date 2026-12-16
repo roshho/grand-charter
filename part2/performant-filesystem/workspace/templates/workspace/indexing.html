@@ -3,6 +3,7 @@
 {% block title %}Indexing{% endblock %}
 {% block content %}
 <h1>Indexing</h1>
+{% if not status.distributed %}
 <form method="post" action="{% url 'indexing-capacity' %}" class="toolbar">
   {% csrf_token %}
   <label for="indexing-capacity">Worker capacity</label>
@@ -15,6 +16,7 @@
   <button type="submit">Apply capacity</button>
 </form>
 <p class="meta">Automatic mode adds workers when files are waiting and drains extras once the queue is idle.</p>
+{% endif %}
 <p id="indexing-refresh-error" role="status" hidden></p>
 <div id="indexing-live" data-status-url="{% url 'indexing-dashboard' %}?status=1">
   {% include "workspace/indexing_status.html" %}

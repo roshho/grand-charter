@@ -47,3 +47,10 @@ class IndexPool(models.Model):
     owner = models.UUIDField(null=True)
     heartbeat_at = models.DateTimeField(null=True)
     workers = models.JSONField(default=list)
+
+
+class IndexReplica(models.Model):
+    id = models.UUIDField(primary_key=True)
+    host = models.CharField(max_length=255)
+    pid = models.PositiveIntegerField()
+    heartbeat_at = models.DateTimeField(db_index=True)
