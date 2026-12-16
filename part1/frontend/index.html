@@ -69,6 +69,11 @@
           <label for="relation-search">Find a relation</label>
           <input id="relation-search" type="search" placeholder="Search names or columns">
           <div id="relation-list" class="relation-list"></div>
+          <nav id="relation-pagination" aria-label="Relation pages" hidden>
+            <button id="relation-previous" type="button">Previous</button>
+            <span id="relation-page" role="status"></span>
+            <button id="relation-next" type="button">Next</button>
+          </nav>
         </aside>
         <div id="relation-detail" class="panel-content"></div>
       </section>

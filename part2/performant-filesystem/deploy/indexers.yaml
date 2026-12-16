@@ -1,0 +1,53 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: filesystem-indexer
+spec:
+  selector:
+    matchLabels:
+      app: filesystem-indexer
+  template:
+    metadata:
+      labels:
+        app: filesystem-indexer
+    spec:
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: indexer
+          image: grand-charter-filesystem:replace-with-image
+          command: ["python", "manage.py", "index_files", "--replica"]
+          envFrom:
+            - secretRef:
+                name: filesystem-runtime
+          env:
+            - name: INDEXER_MAX_WORKERS
+              value: "4"
+            - name: FILESYSTEM_DATA
+              value: /tmp/filesystem
+            - name: INDEXER_SCALER_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: filesystem-indexer-scaler
+                  key: dsn
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: filesystem-indexer
+spec:
+  scaleTargetRef:
+    name: filesystem-indexer
+  minReplicaCount: 1
+  maxReplicaCount: 4
+  pollingInterval: 10
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 60
+  triggers:
+    - type: postgresql
+      metadata:
+        connectionFromEnv: INDEXER_SCALER_DSN
+        targetQueryValue: "1"
+        query: "SELECT replicas FROM workspace_indexer_scale"

@@ -17,6 +17,19 @@ async function fetchPlan(control, ids) {
   return response.json();
 }
 
+async function prepareArchive(url, ids) {
+  let response = await postSelection(url, ids);
+  const deadline = Date.now() + 30 * 60_000;
+  while (true) {
+    const job = await response.json().catch(() => ({}));
+    if (!response.ok || job.state === "failed") throw new Error(job.error || "Archive unavailable.");
+    if (job.state === "ready") return job.file_url;
+    if (Date.now() >= deadline) throw new Error("The archive is still building. Retry to check its status.");
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    response = await fetch(job.status_url);
+  }
+}
+
 function browserDownload(plan, ids) {
   if (plan.kind !== "zip") {
     for (const file of plan.files) {
@@ -160,13 +173,27 @@ function bindDownloader(control) {
 
       const latest = await fetchPlan(control, current.ids);
       current.plan = latest;
+      if (latest.kind !== plan.kind) throw new Error("Selection changed. Retry the download.");
+      if (latest.background_url) {
+        status.textContent = "Preparing archive…";
+        const file = await prepareArchive(latest.background_url, current.ids);
+        if (destination) {
+          status.textContent = "Downloading archive…";
+          await saveResponse(destination, await fetch(file), {archive: true});
+        } else {
+          const anchor = document.createElement("a");
+          anchor.href = file;
+          anchor.download = latest.name;
+          anchor.click();
+        }
+        status.textContent = destination ? "Complete" : "Sent to browser";
+        return;
+      }
       if (!destination) {
         browserDownload(latest, current.ids);
         status.textContent = "Sent to browser";
         return;
       }
-      if (latest.kind !== plan.kind) throw new Error("Selection changed. Retry the download.");
-
       if (latest.kind === "zip") {
         status.textContent = "Downloading archive…";
         await saveResponse(destination, await postSelection(latest.url, current.ids), {archive: true});

@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 import { readTransaction } from '../postgres.js';
+import { InputError } from '../input-error.js';
 import { reviewSchema } from './review.js';
 import { inferShape } from './shapes.js';
 
@@ -70,10 +71,15 @@ export function extractSchema(connection, { includeInterfaces = true } = {}) {
     snapshot.interfaceCoverage = coverage;
     snapshot.cleanupReview = reviewSchema(snapshot, matchingIndexes);
     return { snapshot, databases: rows.map(row => row.datname) };
-  });
+  }, { reuse: !includeInterfaces });
 }
 
-export function sampleInterfaces(connection) {
+export function sampleInterfaces(connection, scope) {
+  const identifier = name => typeof name === 'string' && name.length > 0 && name.length <= 63 && !name.includes('\0');
+  if (scope !== undefined && (!scope || !identifier(scope.schema) ||
+      (scope.table !== undefined && !identifier(scope.table)))) {
+    throw new InputError('Choose a valid schema or table to sample.');
+  }
   return readTransaction(connection, async client => {
     const { rows } = await client.query(`
       SELECT n.nspname AS schema, c.relname AS name,
@@ -86,9 +92,11 @@ export function sampleInterfaces(connection) {
       WHERE a.attnum > 0 AND NOT a.attisdropped AND c.relkind IN ('r', 'p', 'm')
         AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
         AND t.typnamespace = 'pg_catalog'::regnamespace AND t.typname IN ('json', 'jsonb')
+        AND ($1::text IS NULL OR n.nspname = $1)
+        AND ($2::text IS NULL OR c.relname = $2)
       GROUP BY n.nspname, c.relname
       ORDER BY n.nspname, c.relname
-    `);
+    `, [scope?.schema ?? null, scope?.table ?? null]);
     const { interfaces, coverage } = await discoverInterfaces(client, rows);
     return { interfaces, interfaceCoverage: coverage, interfacesSampledAt: new Date().toISOString() };
   });

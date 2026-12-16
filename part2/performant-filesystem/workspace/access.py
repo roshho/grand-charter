@@ -1,6 +1,8 @@
 from django.core.exceptions import PermissionDenied
 from django.db import connection
+from django.db.models import OuterRef, Subquery
 from django.db.models.expressions import RawSQL
+from django.db.models.functions import Coalesce
 
 from .models import AccessRule, Item
 
@@ -49,6 +51,51 @@ def _items_with_access(user, queryset, levels):
 
 def readable_items(user, queryset):
     return _items_with_access(user, queryset, ("read", "write"))
+
+
+def readable_search_files(user, queryset):
+    if not user.is_authenticated or user.is_superuser:
+        return readable_items(user, queryset)
+    sql, params = queryset.order_by().values("id", "parent_id").query.sql_with_params()
+    # Files with a direct grant or denial need no ancestry walk. The rest share their parent's access.
+    return queryset.filter(pk__in=RawSQL(f"""
+        WITH RECURSIVE candidates(id, parent_id) AS ({sql}),
+        member_rules(item_id, access) AS (
+            SELECT item_id, access FROM workspace_accessrule WHERE member_id = %s
+        ),
+        parents(id) AS (
+            SELECT DISTINCT candidate.parent_id
+            FROM candidates candidate LEFT JOIN member_rules rule ON rule.item_id = candidate.id
+            WHERE rule.item_id IS NULL
+        ),
+        ancestry(parent, parent_id, access) AS (
+            SELECT folder.id, folder.parent_id, rule.access
+            FROM parents JOIN workspace_item folder ON folder.id = parents.id
+            LEFT JOIN member_rules rule ON rule.item_id = folder.id
+            UNION ALL
+            SELECT ancestry.parent, folder.parent_id, rule.access
+            FROM ancestry JOIN workspace_item folder ON folder.id = ancestry.parent_id
+            LEFT JOIN member_rules rule ON rule.item_id = folder.id
+            WHERE ancestry.access IS NULL
+        )
+        SELECT candidate.id FROM candidates candidate
+        LEFT JOIN member_rules direct ON direct.item_id = candidate.id
+        LEFT JOIN ancestry inherited ON inherited.parent = candidate.parent_id AND inherited.access IS NOT NULL
+        WHERE COALESCE(direct.access, inherited.access) IN ('read', 'write')
+    """, (*params, user.pk)))
+
+
+def readable_children(user, folder):
+    children = folder.children.all()
+    if not user.is_authenticated:
+        return children.none()
+    if user.is_superuser:
+        return children
+    direct = AccessRule.objects.filter(member=user, item=OuterRef("pk")).values("access")[:1]
+    sql, params = _access_query(user, Item.objects.filter(pk=folder.pk))
+    inherited = RawSQL(sql + "SELECT access FROM ancestry WHERE access IS NOT NULL", params,
+                       output_field=AccessRule._meta.get_field("access"))
+    return children.alias(permission=Coalesce(Subquery(direct), inherited)).filter(permission__in=("read", "write"))
 
 
 def writable_items(user, queryset):

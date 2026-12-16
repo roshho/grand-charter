@@ -152,11 +152,14 @@ class GuestTests(SharingTestCase):
         download = guest.get(download_url)
         self.assertEqual(download.status_code, 200)
         self.assertEqual(b"".join(download.streaming_content), b"Signed on Monday")
+        partial = guest.get(download_url, headers={"Range": "bytes=10-"})
+        self.assertEqual(partial.status_code, 206)
+        self.assertEqual(b"".join(partial.streaming_content), b"Monday")
         self.assertEqual(page.headers["Referrer-Policy"], "no-referrer")
 
         response = self.client.post(f"/sharing/{item_id}/", {"action": "revoke", "link": link_id})
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(guest.get(download_url).status_code, 404)
+        self.assertEqual(guest.get(download_url, headers={"Range": "bytes=0-1"}).status_code, 404)
         self.assertEqual(guest.get(url).status_code, 404)
 
     def test_folder_link_includes_new_files_but_prunes_excluded_subtrees(self):

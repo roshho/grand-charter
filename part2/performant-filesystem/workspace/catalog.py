@@ -9,7 +9,7 @@ from django.shortcuts import get_object_or_404
 
 from . import access
 from .guest_access import move_exposes
-from .models import Item, MoveEvent
+from .models import FileVersion, Item, MoveEvent
 
 
 class NameConflict(Exception):
@@ -32,6 +32,25 @@ def lock_workspace():
     return Item.objects.select_for_update().get(name="Workspace", parent=None, kind="folder")
 
 
+def lock_item_for_write(item_id, kind):
+    if connection.features.has_select_for_no_key_update:
+        # KEY SHARE coordinates with workspace-wide mutations and permits foreign-key checks.
+        # NO KEY UPDATE serializes writes to this destination, including when it is the root.
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                SELECT id FROM workspace_item
+                WHERE parent_id IS NULL AND kind = 'folder' AND name = 'Workspace'
+                FOR KEY SHARE
+            """)
+            if cursor.fetchone() is None:
+                raise Item.DoesNotExist("Workspace root is missing.")
+        items = Item.objects.select_for_update(no_key=True)
+    else:
+        lock_workspace()
+        items = Item.objects.all()
+    return get_object_or_404(items, pk=item_id, kind=kind)
+
+
 def folder_by_id(folder_id):
     return get_object_or_404(Item, pk=folder_id, kind="folder")
 
@@ -47,8 +66,7 @@ def valid_name(value):
 @transaction.atomic
 def create_folder(member, parent_id, name):
     name = valid_name(name)
-    lock_workspace()
-    parent = folder_by_id(parent_id)
+    parent = lock_item_for_write(parent_id, "folder")
     access.require_write(member, parent)
     if parent.children.filter(name=name).exists():
         raise NameConflict
@@ -74,38 +92,66 @@ def available_name(folder, name, keep_both, kind, exclude=None, reserved=()):
         number += 1
 
 
-def publish(item, staged, *, media_type=None):
-    item.blob = staged.install()
+def activate_version(member, item, *, blob, size, media_type):
+    item.blob = blob
     item.revision = uuid4()
-    item.size = staged.size
-    item.media_type = media_type or item.media_type or mimetypes.guess_type(item.name)[0] or "application/octet-stream"
+    item.size = size
+    item.media_type = media_type
     item.save()
+    FileVersion.objects.create(item=item, revision=item.revision, blob=blob, size=size,
+                               media_type=media_type, editor=member, created_at=item.updated_at)
     from .search import enqueue
 
     enqueue(item)
     return item
 
 
+def publish_blob(member, item, *, blob, size, media_type=None):
+    media_type = media_type or item.media_type or mimetypes.guess_type(item.name)[0] or "application/octet-stream"
+    return activate_version(member, item, blob=blob, size=size, media_type=media_type)
+
+
+def publish(member, item, staged, *, media_type=None):
+    return publish_blob(member, item, blob=staged.install(), size=staged.size, media_type=media_type)
+
+
 @transaction.atomic
 def publish_edit(member, file_id, expected_revision, staged, *, media_type=None):
-    lock_workspace()
-    item = get_object_or_404(Item, pk=file_id, kind="file")
+    item = lock_item_for_write(file_id, "file")
     access.require_write(member, item)
     if str(item.revision) != str(expected_revision):
         raise StaleRevision
-    return publish(item, staged, media_type=media_type)
+    return publish(member, item, staged, media_type=media_type)
 
 
-def descendants(item):
+@transaction.atomic
+def restore_version(member, file_id, revision, expected_revision):
+    item = lock_item_for_write(file_id, "file")
+    access.require_write(member, item)
+    if item.revision != expected_revision:
+        raise StaleRevision
+    version = get_object_or_404(item.versions, revision=revision)
+    if item.revision == version.revision:
+        return item
+    return activate_version(member, item, blob=version.blob, size=version.size, media_type=version.media_type)
+
+
+def subtree_ids(item, *, folders_only=False):
     prepared_id = Item._meta.pk.get_db_prep_value(item.pk, connection)
-    return Item.objects.filter(pk__in=RawSQL("""
+    kind_filter = "WHERE item.kind = 'folder'" if folders_only else ""
+    return RawSQL(f"""
         WITH RECURSIVE tree(id) AS (
             SELECT id FROM workspace_item WHERE id = %s
             UNION ALL
             SELECT item.id FROM workspace_item item JOIN tree ON item.parent_id = tree.id
+            {kind_filter}
         )
         SELECT id FROM tree
-    """, (prepared_id,)))
+    """, (prepared_id,))
+
+
+def descendants(item):
+    return Item.objects.filter(pk__in=subtree_ids(item))
 
 
 def changeable_item(member, item_id):

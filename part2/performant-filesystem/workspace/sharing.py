@@ -3,7 +3,7 @@ from uuid import UUID
 
 from django.core.exceptions import BadRequest, PermissionDenied
 from django.db import transaction
-from django.http import FileResponse, Http404
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -15,7 +15,6 @@ from .editing import preview_bytes, render_preview
 from .guest_access import GuestScope, ancestry, link_digest
 from .models import Item
 from .sharing_models import GuestExclusion, GuestLink
-from .storage import open_blob
 
 
 def private_response(response, *, referrer_policy="no-referrer"):
@@ -130,7 +129,7 @@ def guest_file_preview(request, token, item_id):
     item = GuestScope(token).item(item_id)
     if item.kind != "file":
         raise Http404
-    return private_response(preview_bytes(item))
+    return private_response(preview_bytes(request, item))
 
 
 @require_safe
@@ -138,12 +137,7 @@ def guest_file_download(request, token, item_id):
     item = GuestScope(token).item(item_id)
     if item.kind != "file":
         raise Http404
-    return private_response(FileResponse(
-        open_blob(item.blob),
-        as_attachment=True,
-        filename=item.name,
-        content_type="application/octet-stream",
-    ))
+    return private_response(downloads.download_bytes(request, item))
 
 
 def guest_plan(request, token):

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-const connection = 'postgres://explorer:explorer_fixture_password@127.0.0.1:55432/schema_explorer_test';
+const connection = `postgres://explorer:explorer_fixture_password@127.0.0.1:${process.env.SCHEMA_EXPLORER_FIXTURE_PORT ?? 55432}/schema_explorer_test`;
 
 test('review relationships in the browser', { timeout: 90_000 }, async t => {
   const app = spawn(process.execPath, ['backend/server.js'], {
@@ -38,6 +38,21 @@ test('review relationships in the browser', { timeout: 90_000 }, async t => {
   browser('fill', '#connection', connection);
   browser('click', '#connect');
   browser('wait', '#workspace');
+
+  await t.test('browse first and sample JSON on demand', () => {
+    browser('click', '[data-tab=interfaces]');
+    assert.match(browser('get', 'text', '#interfaces-panel'), /Sample JSON interfaces/);
+    browser('click', '#interfaces-panel button');
+    browser('wait', '--fn', 'document.getElementById("interfaces-panel").textContent.includes("projects.metadata")');
+    browser('click', '[data-tab=relations]');
+    browser('select', '#schema-filter', 'catalog_fixture');
+    browser('click', '#relation-list [data-relation=\'["catalog_fixture","projects"]\']');
+    browser('click', '[data-tab=interfaces]');
+    browser('find', 'role', 'button', 'click', '--name', 'Sample table projects');
+    browser('wait', '--fn', 'document.getElementById("interfaces-panel").textContent.includes("Sampled projects.")');
+    assert.match(browser('get', 'text', '#interfaces-panel'), /projects.metadata/);
+    browser('select', '#schema-filter', '--by', 'label', 'All schemas');
+  });
 
   await t.test('focus a table and find its neighbors', () => {
     assert.match(browser('snapshot', '-i'), /Relationship graph/);
@@ -74,11 +89,18 @@ test('review relationships in the browser', { timeout: 90_000 }, async t => {
     assert.match(browser('get', 'text', '#graph-canvas'), /notes/);
 
     browser('select', '#schema-filter', 'large_fixture');
-    assert.equal(browser('get', 'count', '#graph-canvas button'), '460');
-    browser('fill', '#graph-search', 'large_fixture.relation_460');
-    browser('select', '#graph-relation', '--by', 'label', 'large_fixture.relation_460');
+    assert.equal(browser('get', 'count', '#graph-canvas button'), '500');
+    assert.match(browser('get', 'text', '#graph-status'), /Narrow the search/);
+    browser('fill', '#graph-search', 'large_fixture.relation_559');
     assert.equal(browser('get', 'count', '#graph-canvas button'), '1');
-    assert.match(browser('get', 'text', '#graph-canvas'), /relation_460/);
+    browser('select', '#graph-relation', '--by', 'label', 'large_fixture.relation_559');
+    assert.match(browser('get', 'text', '#graph-canvas'), /relation_559/);
+    browser('click', '[data-tab=relations]');
+    assert.equal(browser('get', 'count', '#relation-list button'), '60');
+    assert.match(browser('get', 'text', '#relation-detail'), /relation_559/);
+    browser('click', '#relation-previous');
+    assert.equal(browser('get', 'count', '#relation-list button'), '100');
+    browser('click', '[data-tab=graph]');
 
     browser('select', '#schema-filter', '--by', 'label', 'All schemas');
     browser('fill', '#graph-search', 'organizations');

@@ -11,7 +11,7 @@ make workspace
 docker compose ps
 ```
 
-Optional upload and staging settings go in the root `.env`. Run `make env` to create it from the template.
+Optional upload, staging, and cache settings go in the root `.env`. Run `make env` to create it from the template.
 
 Open [the workspace](http://localhost:8000) in desktop Chrome. The web service applies migrations and seeds the demo accounts and the **Drafts**, **Signed**, and **Private** folders. The indexer processes uploads in the background.
 
@@ -80,6 +80,10 @@ python3 scripts/stress.py --small
 ```
 
 The stress script requires Python 3 on the host and uses the running indexer. It creates a uniquely named folder and reports upload, download, browse, and search timings. See the [full workloads and recorded results](docs/benchmarks.md).
+
+Folder pages show up to 100 entries and search pages show up to 50 matches. API clients can request the same paging behavior with `?cursor=` and follow the returned `next_cursor` or `previous_cursor`. Include the original search filters on follow-up requests. Cursor links expire after 24 hours. Use one `DJANGO_SECRET_KEY` across web replicas so links work on any replica.
+
+Use **Search this folder** to include descendants within a selected folder. Choose **Start of filename** for prefix matching or **Anywhere in filename** for substring matching. The API accepts `folder=<uuid>`, `mode=name`, and `mode=name_contains`. Large member ZIP downloads show a preparation status while the archive worker builds the file. [Worker and archive setup](docs/operations.md)
 
 ## Code layout
 

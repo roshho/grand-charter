@@ -1,0 +1,32 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: filesystem-archiver
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: filesystem-archiver
+  template:
+    metadata:
+      labels:
+        app: filesystem-archiver
+    spec:
+      terminationGracePeriodSeconds: 180
+      containers:
+        - name: archiver
+          image: grand-charter-filesystem:replace-with-image
+          command: ["python", "manage.py", "build_archives"]
+          envFrom:
+            - secretRef:
+                name: filesystem-runtime
+          env:
+            - name: FILESYSTEM_DATA
+              value: /archive-staging
+          volumeMounts:
+            - name: staging
+              mountPath: /archive-staging
+      volumes:
+        - name: staging
+          emptyDir:
+            sizeLimit: 10Gi

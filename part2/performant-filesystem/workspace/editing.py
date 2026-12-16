@@ -5,7 +5,7 @@ from uuid import UUID
 
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
-from django.http import FileResponse, Http404
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
@@ -13,8 +13,9 @@ from django.views.decorators.http import require_http_methods, require_safe
 
 from . import catalog
 from .access import member_access
+from .file_bytes import file_response, open_item_blob
 from .models import Item
-from .storage import open_blob, stage
+from .storage import stage
 
 
 TEXT_PREVIEW_LIMIT = 64 * 1024
@@ -57,13 +58,6 @@ def _preview_mime(item, prefix):
     return None
 
 
-def _open_current_blob(item):
-    try:
-        return open_blob(item.blob)
-    except FileNotFoundError as error:
-        raise Http404 from error
-
-
 def _preview_kind(mime):
     if mime == "text/plain":
         return "text"
@@ -73,30 +67,32 @@ def _preview_kind(mime):
 
 
 def preview_kind(item):
-    with _open_current_blob(item) as source:
+    with open_item_blob(item, cache=True) as source:
         return _preview_kind(_preview_mime(item, source.read(4096)))
 
 
-def preview_bytes(item):
+def preview_bytes(request, item):
     """Return preview bytes after the caller has authorized the item."""
-    source = _open_current_blob(item)
-    mime = _preview_mime(item, source.read(4096))
-    if not mime:
+    source = open_item_blob(item, cache=True)
+    try:
+        mime = _preview_mime(item, source.read(4096))
+        if not mime:
+            raise Http404
+        source.seek(0)
+    except BaseException:
         source.close()
-        raise Http404
-    source.seek(0)
-    response = FileResponse(source, filename=item.name, content_type=mime)
-    response["X-Content-Type-Options"] = "nosniff"
+        raise
+    response = file_response(request, item, source, content_type=mime)
     response["X-Frame-Options"] = "SAMEORIGIN"
-    response["Cache-Control"] = "private, no-store"
     return response
 
 
 def render_preview(
     request, item, *, content_url, download_url, edit_url=None, return_url=None, download_plan_url=None,
+    versions_url=None,
 ):
     """Build the same preview for a named member or an authorized guest."""
-    with _open_current_blob(item) as source:
+    with open_item_blob(item, cache=True) as source:
         prefix = source.read(TEXT_PREVIEW_LIMIT)
     kind = _preview_kind(_preview_mime(item, prefix))
     truncated = item.size > len(prefix)
@@ -110,6 +106,7 @@ def render_preview(
         "download_url": download_url,
         "download_plan_url": download_plan_url,
         "edit_url": edit_url,
+        "versions_url": versions_url,
         "return_url": return_url,
     })
     response["Cache-Control"] = "private, no-store"
@@ -127,7 +124,8 @@ def preview(request, item_id):
         else:
             return_url = f"/?folder={item.parent_id}"
     edit_url = None
-    if member_access(request.user, item) == "write":
+    can_write = member_access(request.user, item) == "write"
+    if can_write:
         if Path(item.name).suffix.lower() in WORD_EXTENSIONS:
             edit_url = reverse("edit_word", args=[item.id])
         elif item.size <= TEXT_EDIT_LIMIT and preview_kind(item) == "text":
@@ -139,6 +137,7 @@ def preview(request, item_id):
         download_url=reverse("file-download", args=[item.id]),
         download_plan_url=reverse("download-plan"),
         edit_url=edit_url,
+        versions_url=reverse("file-versions", args=[item.id]) if can_write else None,
         return_url=return_url,
     )
 
@@ -146,7 +145,7 @@ def preview(request, item_id):
 @login_required
 @require_safe
 def preview_content(request, item_id):
-    return preview_bytes(_member_file(request.user, item_id))
+    return preview_bytes(request, _member_file(request.user, item_id))
 
 
 @login_required
@@ -157,7 +156,7 @@ def edit_text(request, item_id):
     preview_url = reverse("preview", args=[item.id])
     if item.size > TEXT_EDIT_LIMIT or preview_kind(item) != "text":
         raise Http404
-    with _open_current_blob(item) as source:
+    with open_item_blob(item) as source:
         try:
             original = source.read(TEXT_EDIT_LIMIT + 1).decode("utf-8")
         except UnicodeDecodeError as error:

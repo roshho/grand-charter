@@ -5,6 +5,72 @@ import { inferShape } from '../backend/catalog/shapes.js';
 import { compareSnapshots } from '../frontend/snapshot-diff.js';
 import { datasourceKey } from '../frontend/snapshot-history.js';
 import { generateSql } from '../backend/query/translate.js';
+import { catalogCache } from '../backend/catalog/cache.js';
+import { queryPreview, RESULT_BYTES } from '../backend/query/execute.js';
+import { CapacityError } from '../backend/input-error.js';
+import { readLimit } from '../backend/read-limit.js';
+
+test('catalog reads share pending work and expire without mixing credentials', async () => {
+  let calls = 0;
+  let clock = 0;
+  let fail = false;
+  const capture = catalogCache(async () => {
+    calls++;
+    if (fail) throw new Error('unavailable');
+    return { capture: calls };
+  }, { ttl: 10, maxEntries: 2, now: () => clock });
+  const results = await Promise.all(Array.from({ length: 20 }, () => capture('user:old-password')));
+  assert.deepEqual(results, Array(20).fill({ capture: 1 }));
+  assert.equal(calls, 1);
+  assert.deepEqual(await capture('user:new-password'), { capture: 2 });
+  clock = 10;
+  assert.deepEqual(await capture('user:old-password'), { capture: 3 });
+  assert.deepEqual(await capture('user:old-password', { refresh: true }), { capture: 4 });
+  await capture('other-user');
+  assert.deepEqual(await capture('user:new-password'), { capture: 6 });
+  fail = true;
+  await assert.rejects(capture('user:new-password', { refresh: true }), /unavailable/);
+  fail = false;
+  assert.deepEqual(await capture('user:new-password'), { capture: 8 });
+});
+
+test('catalog cache evicts retained bytes and skips oversized captures', async () => {
+  let calls = 0;
+  const capture = catalogCache(async key => ({ key, call: ++calls }), { maxBytes: 30 });
+  await capture('first');
+  await capture('second');
+  assert.equal((await capture('first')).call, 3);
+  const large = '😀'.repeat(25);
+  assert.equal((await capture(large)).call, 4);
+  assert.equal((await capture(large)).call, 5);
+});
+
+test('read admission bounds the queue and lets an available server proceed', async () => {
+  const acquire = readLimit({ total: 2, perServer: 1, maxWaiting: 2, waitMs: 20 });
+  const releaseA = await acquire('a');
+  const nextA = acquire('a');
+  const releaseB = await acquire('b');
+  const nextB = acquire('b');
+  const expires = assert.rejects(nextB, CapacityError);
+  await assert.rejects(acquire('c'), CapacityError);
+  releaseA();
+  const releaseNextA = await nextA;
+  await expires;
+  releaseB();
+  releaseNextA();
+  (await acquire('c'))();
+});
+
+test('query preview caps the serialized UTF-8 payload at complete rows', () => {
+  const wide = '😀'.repeat(3000);
+  const result = queryPreview(['name', 'value'], Array.from({ length: 100 }, (_, index) => [String(index), wide]));
+  assert.equal(result.limitReason, 'bytes');
+  assert.equal(result.limited, true);
+  assert.ok(result.rows.length > 0 && result.rows.length < 100);
+  assert.ok(result.rows.every(([name, value], index) => name === String(index) && value.endsWith('…')));
+  assert.ok(Buffer.byteLength(JSON.stringify(result)) <= RESULT_BYTES);
+  assert.ok(Buffer.byteLength(JSON.stringify(result)) > RESULT_BYTES - 9000);
+});
 
 test('schema review flags invalid indexes and skips extension-owned enum removal candidates', () => {
   const snapshot = {

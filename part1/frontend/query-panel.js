@@ -42,8 +42,9 @@ export function setupQueryPanel(state) {
     try {
       const result = await post('query', { connection: state.connection, sql: $('sql').value });
       if (snapshot !== state.snapshot) return;
-      $('query-results').replaceChildren(element('p', result.limited ? 'Showing the first 100 rows' :
-        count(result.rows.length, 'row'), 'muted'), table(result.columns, result.rows));
+      const label = result.limitReason === 'bytes' ? `${count(result.rows.length, 'row')} · Preview size limit reached` :
+        result.limited ? 'Showing the first 100 rows' : count(result.rows.length, 'row');
+      $('query-results').replaceChildren(element('p', label, 'muted'), table(result.columns, result.rows));
     } catch (error) {
       if (snapshot === state.snapshot) $('query-results').replaceChildren(element('p', error.message, 'error'));
     } finally {

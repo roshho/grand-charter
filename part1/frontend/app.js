@@ -9,12 +9,16 @@ import { compareSnapshots } from './snapshot-diff.js';
 import { datasourceKey, deleteSnapshot, listSnapshots, readSnapshot, saveSnapshot } from './snapshot-history.js';
 import { loadJoinReviews, saveJoinReviews } from './join-reviews.js';
 
-const state = { connection: '', snapshot: null, tab: 'relations', selected: null, loading: false, joinReviews: [] };
+const state = { connection: '', snapshot: null, tab: 'relations', selected: null, relationPage: null, loading: false, joinReviews: [] };
 let interfaceRequest = null;
+const scopedInterfaces = new Map();
 let comparisonRequest = 0;
 const resetQueryPanel = setupQueryPanel(state);
 const graph = createRelationshipGraph($('graph-panel'), {
-  onFocus: id => { state.selected = id; },
+  onFocus: id => {
+    state.selected = id;
+    state.relationPage = null;
+  },
   onSuggest: (source, schema) => post('join-suggestions', { connection: state.connection, source, schema }),
   onProfile: focus => post('relationship-profile', { connection: state.connection, focus }),
   onReview: reviews => {
@@ -24,7 +28,7 @@ const graph = createRelationshipGraph($('graph-panel'), {
   }
 });
 
-async function loadSchema(connection) {
+async function loadSchema(connection, refresh = false) {
   if (state.loading) return;
   state.loading = true;
   $('connect').disabled = true;
@@ -32,12 +36,14 @@ async function loadSchema(connection) {
   $('refresh-schema').disabled = true;
   showStatus('connection-status', 'Reading the PostgreSQL catalog…');
   try {
-    const { snapshot, databases } = await post('schema', { connection, includeInterfaces: false });
+    const { snapshot, databases } = await post('schema', { connection, includeInterfaces: false, refresh });
     state.connection = connection;
     state.snapshot = snapshot;
     state.joinReviews = loadJoinReviews(connection, snapshot);
     interfaceRequest = null;
+    scopedInterfaces.clear();
     state.selected = null;
+    state.relationPage = null;
     $('workspace').hidden = false;
     $('connection').value = '';
     $('connection').type = 'password';
@@ -104,34 +110,58 @@ function sampleCurrentInterfaces() {
 }
 
 function showInterfaces(snapshot, schema) {
-  if (snapshot.interfacesSampledAt) {
-    renderInterfaces(snapshot, schema);
-    return;
+  const selected = state.selected && snapshot.relations.find(relation => relationKey(relation) === state.selected);
+  const scopes = [];
+  if (!snapshot.interfacesSampledAt) scopes.push(['Sample JSON interfaces', null]);
+  if (schema) scopes.push([`Sample schema ${schema}`, { schema }]);
+  if (selected && (!schema || selected.schema === schema)) {
+    scopes.push([`Sample table ${selected.name}`, { schema: selected.schema, table: selected.name }]);
   }
   const panel = $('interfaces-panel');
-  const button = element('button', 'Sample JSON interfaces');
-  button.type = 'button';
+  const key = JSON.stringify([schema, selected ? relationKey(selected) : null]);
+  const sample = scopedInterfaces.get(key);
+  if (sample || snapshot.interfacesSampledAt) renderInterfaces(sample ?? snapshot, schema);
+  else panel.replaceChildren(element('h3', 'Observed JSON interfaces'));
+  const actions = element('div', null, 'actions');
   const status = element('p', null, 'error');
   status.setAttribute('role', 'status');
-  panel.replaceChildren(element('h3', 'Observed JSON interfaces'), button, status);
-  button.addEventListener('click', async () => {
-    button.disabled = true;
-    button.textContent = 'Sampling JSON…';
-    status.textContent = '';
-    try {
-      await sampleCurrentInterfaces();
-    } catch (error) {
-      if (snapshot !== state.snapshot) return;
-      status.textContent = error.message;
-      button.disabled = false;
-      button.textContent = 'Retry sampling';
-    }
-  });
+  for (const [label, scope] of scopes) {
+    const button = element('button', label);
+    button.type = 'button';
+    actions.append(button);
+    button.addEventListener('click', async () => {
+      for (const control of actions.children) control.disabled = true;
+      status.textContent = 'Sampling JSON…';
+      try {
+        if (!scope) {
+          scopedInterfaces.delete(key);
+          await sampleCurrentInterfaces();
+          return;
+        }
+        const result = await post('interfaces', { connection: state.connection, scope });
+        if (snapshot !== state.snapshot) return;
+        scopedInterfaces.delete(key);
+        scopedInterfaces.set(key, result);
+        if (scopedInterfaces.size > 8) scopedInterfaces.delete(scopedInterfaces.keys().next().value);
+        if (panel.contains(status)) {
+          showInterfaces(snapshot, schema);
+          panel.append(element('p', `Sampled ${scope.table ?? scope.schema}.`, 'muted'));
+        }
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        for (const control of actions.children) control.disabled = false;
+      }
+    });
+  }
+  panel.append(actions, status);
 }
 
 const renderers = {
   relations(snapshot, schema) {
-    state.selected = renderRelations(snapshot, schema, state.selected);
+    const { selected, page } = renderRelations(snapshot, schema, state.selected, state.relationPage);
+    state.selected = selected;
+    state.relationPage = page;
   },
   relationships: renderRelationships,
   graph: (snapshot, schema) => graph.show(snapshot, schema, state.selected, state.joinReviews),
@@ -164,15 +194,25 @@ $('database').addEventListener('change', () => {
   url.pathname = `/${encodeURIComponent($('database').value)}`;
   loadSchema(url.href);
 });
-$('refresh-schema').addEventListener('click', () => loadSchema(state.connection));
+$('refresh-schema').addEventListener('click', () => loadSchema(state.connection, true));
 $('tabs').addEventListener('click', event => {
   const button = event.target.closest('[data-tab]');
   if (!button) return;
   state.tab = button.dataset.tab;
   renderPanel();
 });
-$('schema-filter').addEventListener('change', renderPanel);
-$('relation-search').addEventListener('input', renderPanel);
+function filterRelations() {
+  state.relationPage = null;
+  renderPanel();
+}
+$('schema-filter').addEventListener('change', filterRelations);
+$('relation-search').addEventListener('input', filterRelations);
+for (const [control, direction] of [['relation-previous', -1], ['relation-next', 1]]) {
+  $(control).addEventListener('click', () => {
+    state.relationPage += direction;
+    renderPanel();
+  });
+}
 $('relation-list').addEventListener('click', event => {
   const button = event.target.closest('[data-relation]');
   if (!button) return;

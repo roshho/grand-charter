@@ -26,19 +26,24 @@ sequenceDiagram
     participant Model as Vercel AI Gateway
     User->>UI: Paste PostgreSQL URL and analyze
     UI->>App: POST /api/schema with connection URL
-    App->>PG: Read catalogs and sample JSON using supplied role
-    PG-->>App: Catalog metadata and sample data
-    App-->>UI: Schema snapshot and observed JSON shapes
+    App->>PG: Read catalogs using supplied role
+    PG-->>App: Catalog metadata
+    App-->>UI: Schema snapshot
+    opt User samples interfaces or exports a complete capture
+        UI->>App: POST /api/interfaces
+        App->>PG: Locate JSON columns and run bounded sample queries
+        App-->>UI: Observed shapes and sampling coverage
+    end
     Note over User,UI: Browse, export, and compare snapshots in the browser
     opt Reviewer requests join suggestions
         UI->>App: POST /api/join-suggestions for a selected table
         App->>PG: Check eligible joins with bounded samples
         PG-->>App: Aggregate match counts
         App-->>UI: Evidence and check statuses
-        Note over User,UI: Approve or dismiss joins in the current snapshot
+        Note over User,UI: Save join decisions for this datasource and role
     end
     User->>UI: Ask an English question
-    UI->>App: POST /api/generate with question and selected schema metadata
+    UI->>App: POST /api/generate with question, selected schema, and approved joins
     App->>Model: Request structured SQL draft and explanation
     Model-->>App: Structured SQL draft
     App-->>UI: Draft and explanation
@@ -53,7 +58,7 @@ The current app is single-user and listens on loopback. The supplied PostgreSQL 
 
 ## Infer and review implicit relationships
 
-The current graph includes declared foreign keys and on-demand checks of plausible single-column joins. Review decisions are stored in the active browser snapshot and included in its JSON export. See the [relationship graph spec](../.scratch/relationship-graph/spec.md) for the acceptance tests.
+The current graph includes declared foreign keys and on-demand checks of plausible single-column joins. The browser saves review decisions per datasource and role and includes them in its JSON export. It checks the reviewed column types and target unique index definitions against each fresh catalog before reusing an approval. See the [relationship graph spec](../.scratch/relationship-graph/spec.md) for the acceptance tests.
 
 1. Start with the declared foreign keys. Preserve schema-qualified names and the order of columns in composite keys.
 2. Propose candidate joins from compatible column types, naming conventions such as `project_id`, and an unconditional unique target key.

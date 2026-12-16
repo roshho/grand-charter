@@ -22,15 +22,22 @@ function withinSchema(objects, schema) {
   return schema ? objects.filter(object => object.schema === schema) : objects;
 }
 
-export function renderRelations(snapshot, schema, selected) {
+const RELATIONS_PER_PAGE = 100;
+
+export function renderRelations(snapshot, schema, selected, requestedPage) {
   const needle = $('relation-search').value.trim().toLowerCase();
   const visible = withinSchema(snapshot.relations, schema).filter(relation =>
     qualified(relation.schema, relation.name).toLowerCase().includes(needle) ||
     relation.columns.some(column => column.name.toLowerCase().includes(needle)));
   const list = $('relation-list');
   list.replaceChildren();
-  const relation = visible.find(item => relationKey(item) === selected) ?? visible[0];
-  for (const item of visible) {
+  const index = visible.findIndex(item => relationKey(item) === selected);
+  const last = Math.max(0, Math.ceil(visible.length / RELATIONS_PER_PAGE) - 1);
+  const page = Math.min(last, Math.max(0, requestedPage ?? Math.floor(index / RELATIONS_PER_PAGE)));
+  const start = page * RELATIONS_PER_PAGE;
+  const entries = visible.slice(start, start + RELATIONS_PER_PAGE);
+  const relation = index >= start && index < start + entries.length ? visible[index] : entries[0];
+  for (const item of entries) {
     const control = element('button', null, 'relation-option');
     control.type = 'button';
     control.dataset.relation = relationKey(item);
@@ -38,8 +45,13 @@ export function renderRelations(snapshot, schema, selected) {
     control.append(element('strong', item.name), element('span', `${item.schema} · ${item.kind}`));
     list.append(control);
   }
+  $('relation-pagination').hidden = last === 0;
+  $('relation-page').textContent = `${start + 1}–${start + entries.length} of ${visible.length}`;
+  $('relation-previous').disabled = page === 0;
+  $('relation-next').disabled = page === last;
+  list.scrollTop = 0;
   renderRelation(relation);
-  return relation ? relationKey(relation) : null;
+  return { selected: relation ? relationKey(relation) : null, page };
 }
 
 export function renderRelation(relation) {

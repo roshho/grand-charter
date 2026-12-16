@@ -57,3 +57,9 @@ dialog::backdrop { background: #18262766; }
   .layout { padding-top: 1.15rem; }
   .file-table :is(td, th) { padding: .6rem; }
 }
+.indexing-metrics { display: flex; flex-wrap: wrap; gap: .8rem 1.4rem; }
+.indexing-metrics dt { font-size: .88rem; }
+.indexing-metrics dd { margin: .2rem 0; font-size: 1.2rem; font-weight: 650; }
+.indexing-workers { padding: 0; list-style: none; }
+.indexing-workers li { padding: .65rem .8rem; }
+.indexing-workers li span { display: block; font-size: .88rem; }

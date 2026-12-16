@@ -5,17 +5,20 @@ from uuid import UUID
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from django.contrib.auth.decorators import login_required
+from django.conf import settings
 from django.core.exceptions import BadRequest
-from django.http import FileResponse, Http404, JsonResponse, StreamingHttpResponse
+from django.http import Http404, HttpResponse, HttpResponseRedirect, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils.http import content_disposition_header
 from django.views.decorators.cache import cache_control
 from django.views.decorators.http import require_http_methods
 
-from . import access
+from . import access, object_storage
+from .file_bytes import file_response, open_item_blob
 from .models import Item
 from .storage import open_blob
+from .storage_metrics import count
 
 
 ARCHIVE_BYTES = 100 * 1024 * 1024
@@ -116,10 +119,13 @@ def make_plan(ids, readable, readable_children=None):
     return kind, next(iter(entries.values()))[1].name, list(entries.values())
 
 
-def plan_response(plan, file_url, zip_url):
+def plan_response(plan, file_url, zip_url, *, background_url=None):
     kind, name, entries = plan
     if kind == "zip":
-        return JsonResponse({"kind": kind, "name": name, "url": zip_url})
+        payload = {"kind": kind, "name": name, "url": zip_url}
+        if background_url and (len(entries) >= 250 or sum(item.size for _, item in entries) > ARCHIVE_BYTES):
+            payload["background_url"] = background_url
+        return JsonResponse(payload)
     return JsonResponse({
         "kind": kind,
         "name": name,
@@ -191,6 +197,7 @@ def download_plan(request):
         member_plan(request),
         lambda item: reverse("file-download", args=[item.pk]),
         reverse("download-zip"),
+        background_url=reverse("archive-create") if settings.BACKGROUND_ARCHIVES else None,
     )
 
 
@@ -204,11 +211,23 @@ def file_download(request, item_id):
     item = get_object_or_404(Item, pk=item_id, kind="file")
     if access.member_access(request.user, item) == "deny":
         raise Http404
-    try:
-        source = open_blob(item.blob)
-    except FileNotFoundError as error:
-        raise Http404 from error
-    response = FileResponse(source, as_attachment=True, filename=item.name, content_type="application/octet-stream")
-    response["Cache-Control"] = "private, no-store"
-    response["X-Content-Type-Options"] = "nosniff"
-    return response
+    if settings.S3_DIRECT_DOWNLOADS and object_storage.is_object_blob(item.blob) and request.method == "GET" and not any(
+        name in request.headers for name in ("Range", "If-Match", "If-None-Match", "If-Modified-Since", "If-Unmodified-Since")
+    ):
+        try:
+            url = object_storage.presign("get_object", item.blob, 60,
+                                         ResponseContentDisposition=content_disposition_header(True, item.name),
+                                         ResponseContentType="application/octet-stream")
+        except object_storage.StorageUnavailable:
+            return HttpResponse("File storage is unavailable. Try again.", status=503)
+        response = HttpResponseRedirect(url)
+        response["Cache-Control"] = "private, no-store"
+        response["Referrer-Policy"] = "no-referrer"
+        count("direct_file_redirects")
+        return response
+    return download_bytes(request, item)
+
+
+def download_bytes(request, item, version=None):
+    return file_response(request, item, open_item_blob(version or item, cache=True), as_attachment=True,
+                         content_type="application/octet-stream", version=version)

@@ -24,6 +24,8 @@ Run `make fixture` to start the explorer's sample PostgreSQL database. Run `make
 
 The Node package and lockfile live in `part1/`. The Django app, Python requirements, and Docker image live in `part2/performant-filesystem/`. The root `compose.yaml` provides the entry point for the workspace's Docker stack.
 
+See the [scalability spec](docs/scalability-spec.md) for the changes and verification across both apps.
+
 ## Assessment instructions
 
 ### Part 1 — SQL Database Schema Extraction

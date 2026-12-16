@@ -8,6 +8,23 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_ROOT = Path(os.environ.get("FILESYSTEM_DATA", BASE_DIR / ".data" / "files"))
 MAX_UPLOAD_BYTES = int(os.environ.get("FILESYSTEM_MAX_UPLOAD_BYTES") or 8 * 1024**3)
 STAGING_BUDGET_BYTES = int(os.environ.get("FILESYSTEM_STAGING_BUDGET_BYTES") or 24 * 1024**3)
+FILE_CACHE_BYTES = int(os.environ.get("FILESYSTEM_FILE_CACHE_BYTES") or 32 * 1024**2)
+FILE_CACHE_MAX_FILE_BYTES = int(os.environ.get("FILESYSTEM_FILE_CACHE_MAX_FILE_BYTES") or 512 * 1024)
+S3_BUCKET = os.environ.get("FILESYSTEM_S3_BUCKET", "")
+S3_PREFIX = os.environ.get("FILESYSTEM_S3_PREFIX") or "grand-charter/blobs"
+S3_ENDPOINT_URL = os.environ.get("FILESYSTEM_S3_ENDPOINT_URL") or None
+S3_PUBLIC_ENDPOINT_URL = os.environ.get("FILESYSTEM_S3_PUBLIC_ENDPOINT_URL") or S3_ENDPOINT_URL
+S3_MULTIPART_MIN_BYTES = int(os.environ.get("FILESYSTEM_S3_MULTIPART_MIN_BYTES") or 64 * 1024**2)
+S3_DIRECT_DOWNLOADS = os.environ.get("FILESYSTEM_S3_DIRECT_DOWNLOADS") == "1"
+BACKGROUND_ARCHIVES = os.environ.get("FILESYSTEM_BACKGROUND_ARCHIVES") == "1"
+ARCHIVE_MAX_BYTES = int(os.environ.get("FILESYSTEM_ARCHIVE_MAX_BYTES") or 8 * 1024**3)
+STORAGE_METRICS_LOG_SECONDS = int(os.environ.get("FILESYSTEM_STORAGE_METRICS_LOG_SECONDS") or 0)
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"storage_metrics": {"class": "logging.StreamHandler"}},
+    "loggers": {"workspace.storage_metrics": {"handlers": ["storage_metrics"], "level": "INFO", "propagate": False}},
+}
 
 
 def volume_secret():

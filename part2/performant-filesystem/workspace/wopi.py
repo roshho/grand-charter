@@ -22,7 +22,8 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods
 
 from . import catalog
-from .editing import WORD_EXTENSIONS, _member_file, _open_current_blob
+from .editing import WORD_EXTENSIONS, _member_file
+from .file_bytes import open_item_blob
 from .storage import stage
 
 
@@ -76,7 +77,7 @@ def _editor_action(item, extension):
 def edit_word(request, item_id):
     item = _member_file(request.user, item_id, write=True)
     extension = _word_extension(item)
-    with _open_current_blob(item) as source:
+    with open_item_blob(item) as source:
         if not _matches_word_format(source, extension):
             raise Http404
     context = {"item": item, "preview_url": reverse("preview", args=[item.id])}
@@ -136,7 +137,7 @@ def wopi_contents(request, item_id):
         return HttpResponse(status=401)
     extension = _word_extension(item)
     if request.method == "GET":
-        return FileResponse(_open_current_blob(item), content_type=OFFICE_MIMES[extension])
+        return FileResponse(open_item_blob(item), content_type=OFFICE_MIMES[extension])
     if request.headers.get("X-WOPI-Override") != "PUT":
         return HttpResponse(status=501)
 

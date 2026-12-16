@@ -4,7 +4,7 @@ import { runSelect } from '../backend/query/execute.js';
 import { generateSql } from '../backend/query/translate.js';
 import { schemaContext } from '../frontend/query-context.js';
 
-const connection = 'postgres://explorer:explorer_fixture_password@127.0.0.1:55432/schema_explorer_test';
+const connection = `postgres://explorer:explorer_fixture_password@127.0.0.1:${process.env.SCHEMA_EXPLORER_FIXTURE_PORT ?? 55432}/schema_explorer_test`;
 const live = process.argv.includes('--live');
 
 if (live && !process.env.AI_GATEWAY_API_KEY) {

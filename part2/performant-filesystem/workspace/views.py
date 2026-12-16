@@ -11,8 +11,9 @@ from django.db.models import Q
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, render
 
-from . import access, catalog, storage, uploads
+from . import access, catalog, multipart, object_storage, storage, uploads
 from .models import AccessRule, Item
+from .pagination import cursor_page
 
 
 def api(*methods):
@@ -32,6 +33,8 @@ def api(*methods):
             except uploads.FileTooLarge as error:
                 return JsonResponse({"error": str(error)}, status=413)
             except storage.StagingUnavailable as error:
+                return JsonResponse({"error": str(error)}, status=503)
+            except object_storage.StorageUnavailable as error:
                 return JsonResponse({"error": str(error)}, status=503)
             except BadRequest as error:
                 return JsonResponse({"error": str(error)}, status=400)
@@ -62,16 +65,30 @@ def item_data(item):
     return {key: getattr(item, key) for key in ("id", "name", "kind", "size", "media_type", "revision", "updated_at")}
 
 
-def folder_view(user, folder):
+FOLDER_ORDER = ("kind", "name", "id")
+FOLDER_PAGE_SIZE = 100
+
+
+def folder_items(user, folder):
     if folder.parent_id and access.member_access(user, folder) == "deny":
         raise Http404
-    return access.readable_items(user, folder.children.all()).order_by("kind", "name", "id")
+    return access.readable_children(user, folder)
 
 
-def folder_context(user, items):
+def folder_page(user, folder, token):
+    return cursor_page(folder_items(user, folder), FOLDER_ORDER, FOLDER_PAGE_SIZE, token,
+                       member=user, scope=["folder", str(folder.pk)])
+
+
+def folder_context(user, page):
+    writable_ids = set()
+    if page.items:
+        candidates = Item.objects.filter(pk__in=[item.pk for item in page.items])
+        writable_ids = set(access.writable_items(user, candidates).values_list("pk", flat=True))
     return {
-        "items": items,
-        "writable_ids": set(access.writable_items(user, Item.objects.filter(pk__in=items.values("pk"))).values_list("pk", flat=True)),
+        "items": page.items,
+        "page": page,
+        "writable_ids": writable_ids,
     }
 
 
@@ -82,30 +99,39 @@ def folders(request, folder_id=None):
         item = catalog.create_folder(request.user, item_id(data.get("parent")), data.get("name"))
         return JsonResponse(item_data(item), status=201)
     folder = catalog.folder_by_id(folder_id) if folder_id else catalog.root_folder()
-    return JsonResponse({**item_data(folder), "items": [item_data(item) for item in folder_view(request.user, folder)]})
+    if "cursor" in request.GET:
+        page = folder_page(request.user, folder, request.GET["cursor"])
+        return JsonResponse({**item_data(folder), "items": [item_data(item) for item in page.items],
+                             "previous_cursor": page.previous, "next_cursor": page.next})
+    items = folder_items(request.user, folder).order_by(*FOLDER_ORDER)
+    return JsonResponse({**item_data(folder), "items": [item_data(item) for item in items]})
 
 
 @login_required
 def workspace(request):
+    token = request.GET.get("cursor")
     if request.GET.get("shared") == "1":
+        page = cursor_page(access.shared_items(request.user), FOLDER_ORDER, FOLDER_PAGE_SIZE, token,
+                           member=request.user, scope=["shared"])
         return render(request, "workspace/folder.html", {
             "view_title": "Shared with me",
-            **folder_context(request.user, access.shared_items(request.user).order_by("kind", "name", "id")),
+            **folder_context(request.user, page),
         })
     folder_id = request.GET.get("folder")
     folder = catalog.folder_by_id(item_id(folder_id)) if folder_id else catalog.root_folder()
-    context = folder_context(request.user, folder_view(request.user, folder))
+    context = folder_context(request.user, folder_page(request.user, folder, token))
     can_write = access.member_access(request.user, folder) == "write"
     breadcrumbs = access.visible_path(request.user, folder)
     if can_write and context["writable_ids"] and folder.parent_id:
         root = catalog.root_folder()
         shown_ids = {crumb["id"] for crumb in breadcrumbs} | {root.pk}
-        candidates = Item.objects.filter(kind="folder").filter(Q(pk__in=shown_ids) | Q(parent=root)).exclude(pk=folder.pk)
-        destinations = list(access.writable_items(request.user, candidates).order_by("name", "id"))
+        candidates = Item.objects.filter(pk__in=shown_ids, kind="folder").exclude(pk=folder.pk)
+        destination_ids = set(access.writable_items(request.user, candidates).values_list("pk", flat=True))
+        shortcuts = root.children.filter(kind="folder").exclude(pk__in=shown_ids | {folder.pk})
         context.update(
-            root_drop_id=root.pk if any(destination.pk == root.pk for destination in destinations) else None,
-            breadcrumb_drop_ids={destination.pk for destination in destinations if destination.pk in shown_ids},
-            move_shortcuts=[destination for destination in destinations if destination.pk not in shown_ids],
+            root_drop_id=root.pk if root.pk in destination_ids else None,
+            breadcrumb_drop_ids=destination_ids,
+            move_shortcuts=list(access.writable_items(request.user, shortcuts).order_by("name", "id")[:24]),
         )
     return render(request, "workspace/folder.html", {
         "folder": folder, "view_title": folder.name, **context,
@@ -152,6 +178,22 @@ def upload_file(request, upload_id):
             raise
         return JsonResponse({"error": "The upload disk is full. Free space and retry."}, status=507)
     return JsonResponse(outcome, status=201)
+
+
+@api("POST")
+def multipart_upload(request, upload_id):
+    body = json_body(request)
+    action = body.get("action")
+    if action == "begin":
+        result = multipart.begin(request.user, upload_id)
+    elif action == "part":
+        result = multipart.sign_part(request.user, upload_id, body.get("number"), body.get("checksum"))
+    elif action == "finish":
+        result = multipart.finish(request.user, upload_id, body.get("choice"), item_data)
+        return JsonResponse(result, status=201)
+    else:
+        raise BadRequest("Choose a multipart upload action.")
+    return JsonResponse(result)
 
 
 @login_required
