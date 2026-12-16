@@ -45,6 +45,19 @@ test('review relationships in the browser', { timeout: 90_000 }, async t => {
     browser('select', '#schema-filter', '--by', 'label', 'All schemas');
   });
 
+  await t.test('scan for table cleanup and inspect an empty candidate', () => {
+    browser('click', '[data-tab=cleanup]');
+    browser('select', '#schema-filter', 'isolated_fixture');
+    browser('find', 'role', 'button', 'click', '--name', 'Scan tables');
+    browser('wait', '#table-cleanup-panel .review-card');
+    assert.match(browser('get', 'text', '#table-cleanup-panel'), /Empty table[\s\S]*isolated_fixture.notes/);
+    assert.equal(browser('is', 'enabled', '#table-cleanup-panel .review-card .actions button:not(.link-button)'), 'false');
+    browser('find', 'role', 'button', 'click', '--name', 'isolated_fixture.notes');
+    assert.equal(browser('get', 'text', '#relation-detail h3'), 'notes');
+    assert.match(browser('get', 'text', '#relation-detail .object-kind'), /isolated_fixture/);
+    browser('select', '#schema-filter', '--by', 'label', 'All schemas');
+  });
+
   await t.test('focus a table and find its neighbors', () => {
     assert.match(browser('snapshot', '-i'), /Relationship graph/);
     browser('click', '[data-tab=graph]');

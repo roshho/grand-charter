@@ -171,6 +171,9 @@ tbody tr:nth-child(even) { background: #fdfbf8; }
 #review-findings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 27rem), 1fr)); gap: .8rem; }
 .review-card .actions, .review-card label, .review-card .status:not(:empty) { margin-top: .75rem; }
 .review-card select, .review-card details select { display: block; max-width: 100%; margin-top: .3rem; }
+#table-cleanup-panel > .actions { margin-top: .8rem; }
+#table-cleanup-panel h5 { margin: 0; font-size: 1rem; }
+#table-cleanup-panel .review-card > p { margin-top: .55rem; }
 #ai-form { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; margin-top: 1rem; }
 #ai-form label { flex-basis: 100%; margin: 0; }
 #ai-scope { max-width: 100%; }

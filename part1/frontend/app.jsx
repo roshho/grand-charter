@@ -8,6 +8,7 @@ import { ForeignKeyPanel } from './foreign-key-panel.jsx';
 import { indexCatalog, relationKey } from './foreign-keys.js';
 import { QueryPanel } from './query-panel.jsx';
 import { RelationshipGraph, useJoinSuggestions } from './relationship-graph.jsx';
+import { TableCleanup } from './table-cleanup.jsx';
 import { datasourceKey } from './snapshot-history.js';
 import { loadJoinReviews } from './join-reviews.js';
 import { count, Status } from './ui.jsx';
@@ -15,7 +16,7 @@ import './style.css';
 
 const tabs = [
   ['relations', 'Relations'], ['relationships', 'Foreign keys'], ['graph', 'Relationship graph'],
-  ['objects', 'Types & objects'], ['interfaces', 'Interfaces'], ['review', 'Schema review'],
+  ['objects', 'Types & objects'], ['interfaces', 'Interfaces'], ['review', 'Schema review'], ['cleanup', 'Table cleanup'],
   ['ai', 'AI guide'], ['query', 'Text to SQL'], ['compare', 'Compare']
 ];
 
@@ -325,6 +326,8 @@ function Workspace({ capture: { snapshot, connection, databases }, model, tab, s
       status={sampling.status?.key === sampleKey ? sampling.status : null}/>}
     <Review active={tab === 'review'} snapshot={snapshot} schema={schema} decisions={decisions}
       saveDecision={saveDecision} inspectObject={inspectObject}/>
+    <TableCleanup key={schema} active={tab === 'cleanup'} connection={connection} schema={schema}
+      model={model} relations={catalog.relations} openRelation={openRelation}/>
     <AiGuide active={tab === 'ai'} model={model} snapshot={snapshot} catalog={catalog} selected={selected} schema={schema}
       request={aiRequest} openRelation={openRelation}
       remember={entries => setInterpretations(previous => new Map([...previous, ...entries]))}/>

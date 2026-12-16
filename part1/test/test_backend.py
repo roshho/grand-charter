@@ -11,7 +11,7 @@ from backend.catalog.cache import CatalogCache
 from backend.catalog.review import review_schema
 from backend.catalog.shapes import infer_shape
 from backend.common import CapacityError, InputError, json_bytes
-from backend.gateway import GATEWAY, explain_schema, generate_sql
+from backend.gateway import GATEWAY, explain_schema, generate_sql, propose_table_cleanup
 from backend.query.execute import RESULT_BYTES, query_preview
 from backend.read_limit import ReadLimit
 
@@ -171,3 +171,17 @@ class GatewayTests(unittest.TestCase):
         self.response(dict(expected, relations=[*expected["relations"], dict(id=1, purpose="Unknown table.")]))
         self.assertEqual(explain_schema(metadata), expected)
         self.assertEqual(self.request(metadata)["required"], ["overview", "relations", "relationships", "questions"])
+
+    def test_cleanup_proposal_sends_only_candidate_metadata(self):
+        objects = [dict(schema="public", name=name) for name in ("notes", "old_notes")]
+        columns = [dict(name="id", type="integer", nullable=False), dict(name="note", type="text", nullable=True)]
+        metadata = dict(objects=objects, columns=columns, columnCount=2, tableCount=2)
+        expected = dict(summary="Consider consolidating the tables if they serve the same purpose.",
+                        checks=["Check application queries.", "Compare primary keys and overlapping rows."])
+        self.response(expected)
+        candidate = dict(metadata, rows=["unused data"])
+        self.assertEqual(propose_table_cleanup("merge", candidate), expected)
+        self.assertEqual(self.request(dict(kind="merge", candidate=metadata))["required"], ["summary", "checks"])
+        self.response(dict(expected, checks=[{}]))
+        with self.assertRaisesRegex(InputError, "valid cleanup proposal"):
+            propose_table_cleanup("merge", candidate)

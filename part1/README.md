@@ -33,6 +33,8 @@ postgres://explorer:explorer_fixture_password@127.0.0.1:55432/schema_explorer_te
 
 Select `catalog_fixture.projects` to find the `organization_id` foreign key and the `active_projects_by_organization` index. Under **Interfaces**, select **Sample JSON interfaces** to see the structure of `projects.metadata`. Download the JSON and choose the same file under **Compare** to see zero changes.
 
+To see an empty-table candidate, select the `isolated_fixture` schema, open **Table cleanup**, and choose **Scan tables**.
+
 To try the patient example, focus `patient_fixture.patients` in **Relationship graph** and select **Check rows and cardinality**. Demographics and preferences allow at most one row per patient. Notes happen to have one row in the fixture and can have more. `patient_providers` links patients to providers, and `patient_summary` joins the one-to-one details and counts encounters while keeping one row per patient.
 
 ### Local settings
@@ -43,7 +45,7 @@ Run `make env` from the repository root to create `.env` from [.env.example](../
 | --- | --- |
 | `PORT` | Use another local port if `4173` is occupied. Open the URL printed at startup. |
 | `PGSSLROOTCERT` | Give the path to a PEM certificate bundle if your remote PostgreSQL server uses a private CA. |
-| `AI_GATEWAY_API_KEY` | Enable text-to-SQL drafting with a Vercel AI Gateway key. |
+| `AI_GATEWAY_API_KEY` | Enable text-to-SQL drafting, the AI guide, and AI cleanup proposals with a Vercel AI Gateway key. |
 | `AI_GATEWAY_MODEL` | Override the default `openai/gpt-4.1-mini`. Choose a Gateway model that supports structured output. |
 | `EXPLORER_REUSE_CONNECTIONS` | Set to `1` to reuse authenticated connections for repeated catalog-only reads. |
 
@@ -53,6 +55,7 @@ The explorer listens on loopback and keeps the connection URL in memory for the 
 
 - Browse tables, views, columns, foreign keys, indexes, enums, sequences, routines, triggers, and row security policies. **Download JSON** exports the selected database. **Compare** lists changes against an earlier export.
 - **Schema review** reports enum types with matching labels or no recorded dependents, enum labels that differ only by case or spacing, matching ordinary B-tree indexes, and invalid indexes. The JSON export includes the findings and suggested actions. Check application queries and business meanings before planning a migration.
+- **Table cleanup** scans the selected schema or all schemas in read-only batches. It proposes removal for standalone tables with zero rows and no declared foreign keys or recorded external dependents. Tables the connection cannot verify are counted separately. It also flags tables in the same schema with matching column names, types, and nullability as possible merges. With AI Gateway configured, **Ask AI for a proposal** sends candidate metadata and returns a recommendation and review checklist. Check application usage and business meaning before planning any change.
 - **Interfaces** samples JSON and JSONB shapes on demand. Select a schema or choose a relation first to sample that selection. Each sample reads up to 25 rows per eligible relation and skips values over 16 KiB. Downloading or saving a snapshot requests full-database sampling and records its time and coverage. Declared application interfaces require the application’s source code.
 - **Relations** shows up to 12 matches per page. **Relationship graph** shows incoming and outgoing foreign keys, including ordered column pairs and validation status. Use **Schema overview** and its search to explore schemas beyond the 500-node and 1,000-edge drawing limits.
 - **Check rows and cardinality** in the focused graph counts up to 250 rows visible to the connected role for the selected table and its direct neighbors. It distinguishes foreign keys with an enforced unique source key from keys that allow repeated children. **Also references** shows where a child connects to another parent. The check returns aggregate counts and key definitions.
