@@ -326,7 +326,7 @@ function Workspace({ capture: { snapshot, connection, databases }, model, tab, s
       status={sampling.status?.key === sampleKey ? sampling.status : null}/>}
     <Review active={tab === 'review'} snapshot={snapshot} schema={schema} decisions={decisions}
       saveDecision={saveDecision} inspectObject={inspectObject}/>
-    <TableCleanup key={schema} active={tab === 'cleanup'} connection={connection} schema={schema}
+    <TableCleanup key={`cleanup:${schema}`} active={tab === 'cleanup'} connection={connection} schema={schema}
       model={model} relations={catalog.relations} openRelation={openRelation}/>
     <AiGuide active={tab === 'ai'} model={model} snapshot={snapshot} catalog={catalog} selected={selected} schema={schema}
       request={aiRequest} openRelation={openRelation}
