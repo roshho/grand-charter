@@ -4,7 +4,7 @@
 
 Install Node.js **22.9 or newer** and npm. Use a PostgreSQL **14 or newer** server you can reach, or start the sample database below.
 
-From the repository root, run these commands and leave the process running.
+From the repository root, run `make setup` once and then `make explorer`. To set up and run just the explorer directly, use these commands and leave the process running.
 
 ```sh
 cd part1
@@ -17,7 +17,7 @@ Open [Schema Explorer](http://127.0.0.1:4173), paste a PostgreSQL connection URL
 
 ### Try the sample database
 
-With Docker running and Docker Compose v2 installed, open a second terminal in `part1` and start the PostgreSQL 16 fixture. It loads sample data automatically and listens on local port `55432`.
+With Docker running and Docker Compose v2 installed, run `make fixture` from the repository root. The PostgreSQL 16 fixture loads sample data automatically and listens on local port `55432`. The direct command from `part1` is below.
 
 ```sh
 docker compose -f test/compose.yaml up -d --wait
@@ -33,7 +33,7 @@ Select `catalog_fixture.projects` to find the `organization_id` foreign key and 
 
 ### Local settings
 
-Set these values in `part1/.env` or in the shell before running `npm start`. Restart the explorer after changing them.
+Run `make env` from the repository root to create `.env` from [.env.example](../.env.example). Set these values in the root `.env` and restart the explorer. An existing `part1/.env` overrides the root file. Shell variables take precedence over both files.
 
 | Variable | When to set it |
 | --- | --- |

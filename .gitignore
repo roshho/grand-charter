@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+node_modules/
+.venv/
+.data/
+/part2/performant-filesystem/staticfiles/
+__pycache__/
+.pytest_cache/

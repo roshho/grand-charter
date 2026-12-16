@@ -1,0 +1,3 @@
+name: performant-filesystem
+include:
+  - ./part2/performant-filesystem/compose.yaml
