@@ -6,12 +6,22 @@ import { byId as $, count, element, showStatus, table } from './dom.js';
 import { setupQueryPanel } from './query-panel.js';
 import { createRelationshipGraph, relationKey } from './relationship-graph.js';
 import { compareSnapshots } from './snapshot-diff.js';
+import { datasourceKey, deleteSnapshot, listSnapshots, readSnapshot, saveSnapshot } from './snapshot-history.js';
+import { loadJoinReviews, saveJoinReviews } from './join-reviews.js';
 
-const state = { connection: '', snapshot: null, tab: 'relations', selected: null, loading: false };
+const state = { connection: '', snapshot: null, tab: 'relations', selected: null, loading: false, joinReviews: [] };
+let interfaceRequest = null;
+let comparisonRequest = 0;
 const resetQueryPanel = setupQueryPanel(state);
 const graph = createRelationshipGraph($('graph-panel'), {
   onFocus: id => { state.selected = id; },
-  onSuggest: (source, schema) => post('join-suggestions', { connection: state.connection, source, schema })
+  onSuggest: (source, schema) => post('join-suggestions', { connection: state.connection, source, schema }),
+  onProfile: focus => post('relationship-profile', { connection: state.connection, focus }),
+  onReview: reviews => {
+    state.joinReviews = reviews;
+    showStatus('graph-review-status', saveJoinReviews(state.connection, state.snapshot, reviews)
+      ? '' : 'Review saved for this capture. Browser storage is unavailable.', true);
+  }
 });
 
 async function loadSchema(connection) {
@@ -19,11 +29,14 @@ async function loadSchema(connection) {
   state.loading = true;
   $('connect').disabled = true;
   $('database').disabled = true;
-  showStatus('connection-status', 'Reading the catalog and sampling JSON columns…');
+  $('refresh-schema').disabled = true;
+  showStatus('connection-status', 'Reading the PostgreSQL catalog…');
   try {
-    const { snapshot, databases } = await post('schema', { connection });
+    const { snapshot, databases } = await post('schema', { connection, includeInterfaces: false });
     state.connection = connection;
     state.snapshot = snapshot;
+    state.joinReviews = loadJoinReviews(connection, snapshot);
+    interfaceRequest = null;
     state.selected = null;
     $('workspace').hidden = false;
     $('connection').value = '';
@@ -33,8 +46,7 @@ async function loadSchema(connection) {
     $('database').replaceChildren(...databases.map(name => new Option(name, name)));
     $('database').value = snapshot.database;
     $('database-title').textContent = snapshot.database;
-    $('database-summary').textContent = [count(snapshot.schemas.length, 'schema'),
-      count(snapshot.relations.length, 'relation'), count(snapshot.interfaces.length, 'observed interface')].join(' · ');
+    renderSummary(snapshot);
     $('empty-database').hidden = Boolean(snapshot.relations.length);
     $('empty-database').textContent = databases.length > 1
       ? 'This database has no user tables or views. Select another database from the picker above.'
@@ -43,6 +55,9 @@ async function loadSchema(connection) {
     $('relation-search').value = '';
     $('baseline').value = '';
     $('comparison').replaceChildren();
+    showStatus('history-status', '');
+    showStatus('graph-review-status', '');
+    refreshSavedSnapshots();
     resetQueryPanel();
     showStatus('connection-status', `Connected to ${snapshot.database}`);
     renderPanel();
@@ -53,7 +68,65 @@ async function loadSchema(connection) {
     state.loading = false;
     $('connect').disabled = false;
     $('database').disabled = false;
+    $('refresh-schema').disabled = false;
   }
+}
+
+function renderSummary(snapshot) {
+  $('database-summary').textContent = [
+    count(snapshot.schemas.length, 'schema'), count(snapshot.relations.length, 'relation'),
+    snapshot.interfacesSampledAt && count(snapshot.interfaces.length, 'observed interface')
+  ].filter(Boolean).join(' · ');
+}
+
+function sampleCurrentInterfaces() {
+  const snapshot = state.snapshot;
+  if (snapshot.interfacesSampledAt) return Promise.resolve();
+  if (interfaceRequest) return interfaceRequest;
+  interfaceRequest = post('interfaces', { connection: state.connection }).then(result => {
+    if (snapshot !== state.snapshot) return;
+    const tables = new Map(snapshot.relations.map(relation => [relationKey(relation),
+      new Set(relation.columns.filter(column => column.typeSchema === 'pg_catalog' &&
+        ['json', 'jsonb'].includes(column.typeName)).map(column => column.name))]));
+    const belongs = ({ schema, table, column }) => {
+      const columns = tables.get(relationKey({ schema, name: table }));
+      return column ? columns?.has(column) : columns?.size > 0;
+    };
+    snapshot.interfaces = result.interfaces.filter(belongs);
+    snapshot.interfaceCoverage = result.interfaceCoverage.filter(belongs);
+    snapshot.interfacesSampledAt = result.interfacesSampledAt;
+    renderSummary(snapshot);
+    if (state.tab === 'interfaces') renderPanel();
+  }).finally(() => {
+    if (snapshot === state.snapshot) interfaceRequest = null;
+  });
+  return interfaceRequest;
+}
+
+function showInterfaces(snapshot, schema) {
+  if (snapshot.interfacesSampledAt) {
+    renderInterfaces(snapshot, schema);
+    return;
+  }
+  const panel = $('interfaces-panel');
+  const button = element('button', 'Sample JSON interfaces');
+  button.type = 'button';
+  const status = element('p', null, 'error');
+  status.setAttribute('role', 'status');
+  panel.replaceChildren(element('h3', 'Observed JSON interfaces'), button, status);
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    button.textContent = 'Sampling JSON…';
+    status.textContent = '';
+    try {
+      await sampleCurrentInterfaces();
+    } catch (error) {
+      if (snapshot !== state.snapshot) return;
+      status.textContent = error.message;
+      button.disabled = false;
+      button.textContent = 'Retry sampling';
+    }
+  });
 }
 
 const renderers = {
@@ -61,9 +134,9 @@ const renderers = {
     state.selected = renderRelations(snapshot, schema, state.selected);
   },
   relationships: renderRelationships,
-  graph: (snapshot, schema) => graph.show(snapshot, schema, state.selected),
+  graph: (snapshot, schema) => graph.show(snapshot, schema, state.selected, state.joinReviews),
   objects: renderObjects,
-  interfaces: renderInterfaces,
+  interfaces: showInterfaces,
   review: renderReview
 };
 
@@ -91,6 +164,7 @@ $('database').addEventListener('change', () => {
   url.pathname = `/${encodeURIComponent($('database').value)}`;
   loadSchema(url.href);
 });
+$('refresh-schema').addEventListener('click', () => loadSchema(state.connection));
 $('tabs').addEventListener('click', event => {
   const button = event.target.closest('[data-tab]');
   if (!button) return;
@@ -107,10 +181,23 @@ $('relation-list').addEventListener('click', event => {
   renderRelation(state.snapshot.relations.find(relation => relationKey(relation) === state.selected));
 });
 
-$('download').addEventListener('click', () => {
-  const suggestedRelationships = graph.review(state.snapshot);
-  const snapshot = suggestedRelationships.length ? { ...state.snapshot, suggestedRelationships } : state.snapshot;
-  const file = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' });
+function snapshotForExport() {
+  const suggestedRelationships = graph.review(state.snapshot) ?? state.joinReviews;
+  return suggestedRelationships.length ? { ...state.snapshot, suggestedRelationships } : state.snapshot;
+}
+
+$('download').addEventListener('click', async () => {
+  const current = state.snapshot;
+  $('download').disabled = true;
+  try {
+    await sampleCurrentInterfaces();
+  } catch (error) {
+    if (current === state.snapshot) showStatus('connection-status', `JSON sampling failed. Exporting the catalog. ${error.message}`, true);
+  } finally {
+    $('download').disabled = false;
+  }
+  if (current !== state.snapshot) return;
+  const file = new Blob([JSON.stringify(snapshotForExport(), null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(file);
   const link = element('a');
   link.href = url;
@@ -119,20 +206,93 @@ $('download').addEventListener('click', () => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 
-$('baseline').addEventListener('change', async () => {
-  const [file] = $('baseline').files;
+async function refreshSavedSnapshots() {
+  const current = state.snapshot;
+  const picker = $('saved-snapshot');
+  picker.replaceChildren(new Option('Select a saved snapshot', ''));
+  picker.disabled = true;
+  $('delete-snapshot').disabled = true;
+  try {
+    const dates = await listSnapshots(datasourceKey(state.connection));
+    if (current !== state.snapshot) return;
+    for (const date of dates) picker.add(new Option(new Date(date).toLocaleString(), date));
+    picker.disabled = !dates.length;
+  } catch {
+    if (current === state.snapshot) showStatus('history-status', 'Saved snapshots are unavailable in this browser.', true);
+  }
+}
+
+async function renderComparison(readEarlier) {
   $('comparison').replaceChildren();
-  if (!file) return;
+  const request = ++comparisonRequest;
+  if (!readEarlier) return;
   const snapshot = state.snapshot;
   try {
-    if (file.size > 25 * 1024 * 1024) throw new Error('Choose a JSON file smaller than 25 MB.');
-    const earlier = JSON.parse(await file.text());
-    if (snapshot !== state.snapshot || $('baseline').files[0] !== file) return;
+    const earlier = await readEarlier();
+    if (snapshot !== state.snapshot || request !== comparisonRequest) return;
     const changes = compareSnapshots(earlier, snapshot);
     $('comparison').append(element('p', `${earlier.database} → ${snapshot.database} · ${count(changes.length, 'change')}`, 'muted'));
-    if (changes.length) $('comparison').append(table(['Change', 'Category', 'Object', 'Changed fields'],
-      changes.map(item => [item.change, item.category, item.name, item.details])));
+    if (changes.length) $('comparison').append(table(['Change', 'Category', 'Object', 'Changed fields', 'Known dependents'],
+      changes.map(item => [item.change, item.category, item.name, item.details, item.affected?.join(', ')])));
   } catch (error) {
-    if (snapshot === state.snapshot) $('comparison').append(element('p', error.message, 'error'));
+    if (snapshot === state.snapshot && request === comparisonRequest) {
+      $('comparison').append(element('p', error.message, 'error'));
+    }
+  }
+}
+
+$('baseline').addEventListener('change', () => {
+  const [file] = $('baseline').files;
+  $('saved-snapshot').value = '';
+  $('delete-snapshot').disabled = true;
+  renderComparison(file && (async () => {
+    if (file.size > 25 * 1024 * 1024) throw new Error('Choose a JSON file smaller than 25 MB.');
+    return JSON.parse(await file.text());
+  }));
+});
+
+$('saved-snapshot').addEventListener('change', () => {
+  const date = $('saved-snapshot').value;
+  const source = datasourceKey(state.connection);
+  $('baseline').value = '';
+  $('delete-snapshot').disabled = !date;
+  renderComparison(date && (() => readSnapshot(source, date)));
+});
+
+$('save-snapshot').addEventListener('click', async () => {
+  const current = state.snapshot;
+  $('save-snapshot').disabled = true;
+  try {
+    await sampleCurrentInterfaces();
+    if (current !== state.snapshot) return;
+    await saveSnapshot(datasourceKey(state.connection), snapshotForExport());
+    if (current === state.snapshot) {
+      showStatus('history-status', 'Snapshot saved in this browser.');
+      await refreshSavedSnapshots();
+    }
+  } catch {
+    if (current === state.snapshot) showStatus('history-status', 'Could not save the snapshot in this browser.', true);
+  } finally {
+    $('save-snapshot').disabled = false;
+  }
+});
+
+$('delete-snapshot').addEventListener('click', async () => {
+  const current = state.snapshot;
+  const date = $('saved-snapshot').value;
+  if (!date) return;
+  $('delete-snapshot').disabled = true;
+  try {
+    await deleteSnapshot(datasourceKey(state.connection), date);
+    if (current === state.snapshot) {
+      renderComparison();
+      showStatus('history-status', 'Saved snapshot deleted.');
+      await refreshSavedSnapshots();
+    }
+  } catch {
+    if (current === state.snapshot) {
+      $('delete-snapshot').disabled = !$('saved-snapshot').value;
+      showStatus('history-status', 'Could not delete the saved snapshot.', true);
+    }
   }
 });

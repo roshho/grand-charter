@@ -1,7 +1,8 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { extractSchema } from './catalog/extract.js';
+import { extractSchema, sampleInterfaces } from './catalog/extract.js';
 import { suggestJoins } from './catalog/join-suggestions.js';
+import { profileRelationships } from './catalog/relationship-profile.js';
 import { InputError } from './input-error.js';
 import { runSelect } from './query/execute.js';
 import { generateSql } from './query/translate.js';
@@ -12,8 +13,12 @@ const assets = new Map(await Promise.all([
   ['/app.js', 'app.js', 'text/javascript'],
   ['/catalog-panels.js', 'catalog-panels.js', 'text/javascript'],
   ['/dom.js', 'dom.js', 'text/javascript'],
+  ['/join-reviews.js', 'join-reviews.js', 'text/javascript'],
+  ['/query-context.js', 'query-context.js', 'text/javascript'],
   ['/query-panel.js', 'query-panel.js', 'text/javascript'],
   ['/relationship-graph.js', 'relationship-graph.js', 'text/javascript'],
+  ['/relationship-profile.js', 'relationship-profile.js', 'text/javascript'],
+  ['/snapshot-history.js', 'snapshot-history.js', 'text/javascript'],
   ['/snapshot-diff.js', 'snapshot-diff.js', 'text/javascript'],
   ['/style.css', 'style.css', 'text/css']
 ].map(async ([route, file, type]) => [route, {
@@ -59,8 +64,10 @@ function errorMessage(error, route) {
 }
 
 const handlers = new Map([
-  ['/api/schema', body => extractSchema(body.connection)],
+  ['/api/schema', body => extractSchema(body.connection, { includeInterfaces: body.includeInterfaces !== false })],
+  ['/api/interfaces', body => sampleInterfaces(body.connection)],
   ['/api/join-suggestions', body => suggestJoins(body.connection, body.source, body.schema)],
+  ['/api/relationship-profile', body => profileRelationships(body.connection, body.focus)],
   ['/api/generate', body => generateSql(body.question, body.metadata)],
   ['/api/query', body => runSelect(body.connection, body.sql)]
 ]);

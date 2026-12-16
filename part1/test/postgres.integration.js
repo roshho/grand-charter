@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import test from 'node:test';
 import pg from 'pg';
+import { compareSnapshots } from '../frontend/snapshot-diff.js';
 
 const connection = 'postgres://explorer:explorer_fixture_password@127.0.0.1:55432/schema_explorer_test';
 
@@ -38,7 +39,8 @@ test('the explorer serves the frontend and reads a real PostgreSQL fixture', { t
   const generate = await post('generate', { question: 'Count accounts.', metadata: { relations: ['public.accounts'] } });
   assert.equal(generate.status, 400);
   assert.match((await generate.json()).error, /Set AI_GATEWAY_API_KEY/);
-  for (const path of ['/app.js', '/snapshot-diff.js', '/style.css']) {
+  for (const path of ['/app.js', '/query-context.js', '/snapshot-diff.js', '/snapshot-history.js', '/join-reviews.js',
+    '/relationship-profile.js', '/style.css']) {
     assert.equal((await fetch(origin + path)).status, 200, path);
   }
 
@@ -99,6 +101,13 @@ test('the explorer serves the frontend and reads a real PostgreSQL fixture', { t
   assert.equal(shape.variants[0].properties.find(field => field.name === 'flags').optional, true);
   assert.ok(!JSON.stringify(snapshot).includes('fixture-sample-value'));
 
+  const catalogOnly = await (await post('schema', { includeInterfaces: false })).json();
+  assert.deepEqual(catalogOnly.snapshot.relations, snapshot.relations);
+  assert.deepEqual(catalogOnly.snapshot.interfaces, []);
+  const sampled = await (await post('interfaces')).json();
+  assert.deepEqual(sampled.interfaces, snapshot.interfaces);
+  assert.ok(sampled.interfacesSampledAt);
+
   const query = await post('query', {
     sql: "SELECT current_setting('transaction_read_only') AS read_only, n FROM generate_series(1, 101) AS n"
   });
@@ -111,6 +120,49 @@ test('the explorer serves the frontend and reads a real PostgreSQL fixture', { t
   assert.equal((await post('query', { sql: 'SELECT 1; SELECT 2' })).status, 400);
   assert.equal((await post('query', { sql: 'SELECT id FROM catalog_fixture.projects FOR UPDATE' })).status, 400);
   assert.equal((await post('query', { sql: 'SELECT 1' }, 'http://example.invalid')).status, 403);
+
+  await t.test('profile patient detail tables, repeatable rows, and the provider bridge', async () => {
+    const focus = { schema: 'patient_fixture', name: 'patients' };
+    const response = await post('relationship-profile', { focus });
+    const profile = await response.json();
+    assert.equal(response.status, 200, profile.error);
+    const edges = new Map(profile.relationships.map(edge => [edge.source.name, edge]));
+    const counts = new Map(profile.counts.map(table => [table.name, table.rows]));
+    assert.equal(counts.get('patients'), 1);
+    assert.equal(counts.get('patient_demographics'), 1);
+    assert.equal(counts.get('patient_preferences'), 1);
+    assert.equal(counts.get('patient_notes'), 1);
+    assert.equal(counts.get('encounters'), 2);
+    assert.equal(edges.get('patient_demographics').uniqueSource, true);
+    assert.equal(edges.get('patient_preferences').uniqueSource, true);
+    assert.equal(edges.get('patient_notes').uniqueSource, false);
+    assert.deepEqual(edges.get('patient_notes').columns, ['patient_id']);
+    assert.deepEqual(edges.get('patient_notes').targetColumns, ['id']);
+    assert.equal(edges.get('encounters').uniqueSource, false);
+    assert.deepEqual(edges.get('patient_providers').otherTargets, [{ schema: 'patient_fixture', name: 'providers' }]);
+    assert.ok(!JSON.stringify(profile).includes('synthetic-note-example'));
+    const summary = await (await post('query', {
+      sql: 'SELECT id, preferred_language, contact_method, encounter_count FROM patient_fixture.patient_summary'
+    })).json();
+    assert.deepEqual(summary.rows, [['1', 'en', 'mail', '2']]);
+
+    const reader = new URL(connection);
+    reader.username = 'charter_graph_reader';
+    reader.password = 'graph_fixture_reader';
+    const denied = await (await post('relationship-profile', { focus, connection: reader.href })).json();
+    assert.equal(denied.counts.find(item => item.name === 'patients').rows, 1);
+    assert.equal(denied.counts.find(item => item.name === 'patient_notes').status, 'denied');
+  });
+
+  await t.test('diff an enum change through table columns and nested views', () => {
+    const newer = structuredClone(snapshot);
+    newer.types.find(type => type.schema === 'patient_fixture' && type.name === 'intake_status').labels.push('review');
+    const changes = compareSnapshots(snapshot, newer);
+    assert.deepEqual(changes[0].affected, [
+      'patient_fixture.patient_summary (view)', 'patient_fixture.patient_summary.status (column)',
+      'patient_fixture.patients.status (column)', 'patient_fixture.ready_patients (view)'
+    ]);
+  });
 
   await t.test('suggest only plausible unique-key joins and return aggregate evidence', async () => {
     const source = { schema: 'suggestion_fixture', name: 'notes' };

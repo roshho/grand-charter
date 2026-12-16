@@ -29,7 +29,9 @@ Paste this fixture URL into the explorer.
 postgres://explorer:explorer_fixture_password@127.0.0.1:55432/schema_explorer_test
 ```
 
-Select `catalog_fixture.projects` to find the `organization_id` foreign key and the `active_projects_by_organization` index. **Interfaces** shows the structure of `projects.metadata`. Download the JSON and choose the same file under **Compare** to see zero changes.
+Select `catalog_fixture.projects` to find the `organization_id` foreign key and the `active_projects_by_organization` index. Under **Interfaces**, select **Sample JSON interfaces** to see the structure of `projects.metadata`. Download the JSON and choose the same file under **Compare** to see zero changes.
+
+To try the patient example, focus `patient_fixture.patients` in **Relationship graph** and select **Check rows and cardinality**. Demographics and preferences allow at most one row per patient. Notes happen to have one row in the fixture and can have more. `patient_providers` links patients to providers, and `patient_summary` joins the one-to-one details and counts encounters while keeping one row per patient.
 
 ### Local settings
 
@@ -50,11 +52,13 @@ The explorer listens on loopback and keeps the connection URL in memory for the 
 - **Schema review** reports enum types with matching labels or no recorded dependents, enum labels that differ only by case or spacing, matching ordinary B-tree indexes, and invalid indexes. The JSON export includes the findings and suggested actions. Check application queries and business meanings before planning a migration.
 - **Interfaces** shows structural types observed in JSON and JSONB fields. Sampling reads up to 25 rows per eligible relation and skips values over 16 KiB. The export contains property shapes and sampling coverage. Declared application interfaces require the application’s source code.
 - **Relationship graph** shows incoming and outgoing foreign keys, including ordered column pairs and validation status. Switch to **Schema overview** to browse the selected schema.
-- **Suggest joins** checks plausible single-column joins using up to 250 source rows per candidate. You can approve or dismiss suggestions after reviewing the matches. The export contains the current review under `suggestedRelationships` when available. Analyzing a fresh snapshot clears the review.
+- **Check rows and cardinality** in the focused graph counts up to 250 rows visible to the connected role for the selected table and its direct neighbors. It distinguishes foreign keys with an enforced unique source key from keys that allow repeated children. **Also references** shows where a child connects to another parent. The check returns aggregate counts and key definitions.
+- **Compare snapshots** can save a capture in the current browser for the combination of database host, port, database, and role. Use **Refresh schema** to get a new capture, then select an earlier saved snapshot or upload an export. Diffs show recorded view dependencies, enum columns, and referencing foreign keys when available. Saved snapshots include catalog metadata and stay in that browser.
+- **Suggest joins** checks plausible single-column joins using up to 250 source rows per candidate. You can approve or dismiss suggestions after reviewing the matches. The browser keeps reviews for the same connection when the reviewed columns and target unique indexes still match. The export includes those decisions under `suggestedRelationships`.
 
 ### Text to SQL
 
-Set `AI_GATEWAY_API_KEY` as shown above and restart the explorer. The AI SDK sends the question and selected table, column, foreign-key, and enum metadata to AI Gateway. Review or edit the draft before running it. The explorer executes it in a read-only transaction with a 10-second statement timeout and a 100-row preview. [Create an AI Gateway API key](https://vercel.com/docs/ai-gateway/getting-started#create-an-api-key)
+Set `AI_GATEWAY_API_KEY` as shown above and restart the explorer. The AI SDK sends the question and relevant table, column, foreign-key, and enum metadata to AI Gateway. In large catalogs, mention a table or column name to help the explorer select relevant tables and their join neighbors. If a name is ambiguous, qualify it with the schema. Review or edit the draft before running it. The explorer executes it in a read-only transaction with a 10-second statement timeout and a 100-row preview. [Create an AI Gateway API key](https://vercel.com/docs/ai-gateway/getting-started#create-an-api-key)
 
 ```dotenv
 AI_GATEWAY_API_KEY=your_vercel_ai_gateway_key
@@ -74,6 +78,8 @@ Start the sample database for the integration and browser tests. Both suites sta
 docker compose -f test/compose.yaml up -d --wait
 npm run test:integration
 ```
+
+With the current sample fixture running, use `npm run eval:text-to-sql` to verify catalog context and reference query results for eleven questions. Add `-- --live` to send those questions and the sample catalog to AI Gateway and compare the results of its drafts. Live runs require the API key and use model credits.
 
 The browser suite also needs `agent-browser` on your `PATH` and a Chrome installation. [agent-browser installation](https://agent-browser.dev/installation)
 

@@ -8,6 +8,7 @@ const CATALOG_SQL = await readFile(new URL('./schema.sql', import.meta.url), 'ut
 const SAMPLE_ROWS = 25;
 const SAMPLE_BYTES = 16_384;
 const SAMPLE_BUDGET_MS = 8_000;
+const SAMPLE_KINDS = new Set(['table', 'partitioned table', 'materialized view']);
 
 async function discoverInterfaces(client, relations) {
   const startedAt = Date.now();
@@ -15,7 +16,6 @@ async function discoverInterfaces(client, relations) {
   const coverage = [];
   await client.query("SET LOCAL statement_timeout = '750ms'");
   for (const relation of relations) {
-    if (!['table', 'partitioned table', 'materialized view'].includes(relation.kind)) continue;
     const columns = relation.columns.filter(column =>
       column.typeSchema === 'pg_catalog' && ['json', 'jsonb'].includes(column.typeName));
     if (!columns.length) continue;
@@ -55,7 +55,7 @@ async function discoverInterfaces(client, relations) {
   return { interfaces, coverage };
 }
 
-export function extractSchema(connection) {
+export function extractSchema(connection, { includeInterfaces = true } = {}) {
   return readTransaction(connection, async client => {
     const { rows: [{ snapshot, matching_indexes: matchingIndexes }] } = await client.query(CATALOG_SQL);
     const { rows } = await client.query(`
@@ -63,10 +63,33 @@ export function extractSchema(connection) {
       WHERE datallowconn AND NOT datistemplate AND has_database_privilege(oid, 'CONNECT')
       ORDER BY datname
     `);
-    const { interfaces, coverage } = await discoverInterfaces(client, snapshot.relations);
+    const { interfaces, coverage } = includeInterfaces
+      ? await discoverInterfaces(client, snapshot.relations.filter(relation => SAMPLE_KINDS.has(relation.kind)))
+      : { interfaces: [], coverage: [] };
     snapshot.interfaces = interfaces;
     snapshot.interfaceCoverage = coverage;
     snapshot.cleanupReview = reviewSchema(snapshot, matchingIndexes);
     return { snapshot, databases: rows.map(row => row.datname) };
+  });
+}
+
+export function sampleInterfaces(connection) {
+  return readTransaction(connection, async client => {
+    const { rows } = await client.query(`
+      SELECT n.nspname AS schema, c.relname AS name,
+        jsonb_agg(jsonb_build_object('name', a.attname, 'typeSchema', 'pg_catalog',
+          'typeName', t.typname) ORDER BY a.attnum) AS columns
+      FROM pg_attribute a
+      JOIN pg_class c ON c.oid = a.attrelid
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      JOIN pg_type t ON t.oid = a.atttypid
+      WHERE a.attnum > 0 AND NOT a.attisdropped AND c.relkind IN ('r', 'p', 'm')
+        AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+        AND t.typnamespace = 'pg_catalog'::regnamespace AND t.typname IN ('json', 'jsonb')
+      GROUP BY n.nspname, c.relname
+      ORDER BY n.nspname, c.relname
+    `);
+    const { interfaces, coverage } = await discoverInterfaces(client, rows);
+    return { interfaces, interfaceCoverage: coverage, interfacesSampledAt: new Date().toISOString() };
   });
 }
