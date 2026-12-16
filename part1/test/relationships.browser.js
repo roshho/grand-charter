@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 
 const connection = `postgres://explorer:explorer_fixture_password@127.0.0.1:${process.env.SCHEMA_EXPLORER_FIXTURE_PORT ?? 55432}/schema_explorer_test`;
@@ -154,28 +157,20 @@ test('review relationships in the browser', { timeout: 90_000 }, async t => {
     browser('wait', '--text', 'Small sample');
   });
 
-  await t.test('review suggested joins locally and export the decision', () => {
+  await t.test('review suggested joins locally and export the decision', t => {
+    const directory = mkdtempSync(join(tmpdir(), 'charter-browser-'));
+    const file = join(directory, 'schema.json');
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+
     function downloadReview() {
-      return JSON.parse(browser('eval', String.raw`(async () => {
-        const create = URL.createObjectURL;
-        const click = HTMLAnchorElement.prototype.click;
-        let capture;
-        const pending = new Promise(resolve => { capture = resolve; });
-        URL.createObjectURL = value => { capture(value); return create(value); };
-        HTMLAnchorElement.prototype.click = () => {};
-        let blob;
-        try {
-          document.getElementById('download').click();
-          blob = await pending;
-        }
-        finally { URL.createObjectURL = create; HTMLAnchorElement.prototype.click = click; }
-        const snapshot = JSON.parse(await blob.text());
-        return {
-          suggested: snapshot.suggestedRelationships ?? [],
-          constraints: snapshot.relations.filter(item => item.schema === 'suggestion_fixture')
-            .map(item => item.constraints)
-        };
-      })()`));
+      browser('download', '#download', file);
+      const snapshot = JSON.parse(readFileSync(file, 'utf8'));
+      assert.ok(snapshot.interfacesSampledAt);
+      return {
+        suggested: snapshot.suggestedRelationships ?? [],
+        constraints: snapshot.relations.filter(item => item.schema === 'suggestion_fixture')
+          .map(item => item.constraints)
+      };
     }
 
     browser('select', '#graph-relation', '--by', 'label', 'suggestion_fixture.notes');

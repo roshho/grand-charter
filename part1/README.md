@@ -29,7 +29,7 @@ Paste this fixture URL into the explorer.
 postgres://explorer:explorer_fixture_password@127.0.0.1:55432/schema_explorer_test
 ```
 
-Select `catalog_fixture.projects` to find the `organization_id` foreign key and the `active_projects_by_organization` index. **Interfaces** shows the structure of `projects.metadata`. Download the JSON and choose the same file under **Compare** to see zero changes.
+Select `catalog_fixture.projects` to find the `organization_id` foreign key and the `active_projects_by_organization` index. Under **Interfaces**, select **Sample JSON interfaces** to see the structure of `projects.metadata`. Download the JSON and choose the same file under **Compare** to see zero changes.
 
 To try the patient example, focus `patient_fixture.patients` in **Relationship graph** and select **Check rows and cardinality**. Demographics and preferences allow at most one row per patient. Notes happen to have one row in the fixture and can have more. `patient_providers` links patients to providers, and `patient_summary` joins the one-to-one details and counts encounters while keeping one row per patient.
 

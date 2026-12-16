@@ -11,7 +11,7 @@ make workspace
 docker compose ps
 ```
 
-Optional upload and cache settings go in the root `.env`. Run `make env` to create it from the template.
+Optional upload, staging, and cache settings go in the root `.env`. Run `make env` to create it from the template.
 
 Open [the workspace](http://localhost:8000) in desktop Chrome. The web service applies migrations and seeds the demo accounts and the **Drafts**, **Signed**, and **Private** folders. The indexer processes uploads in the background.
 
