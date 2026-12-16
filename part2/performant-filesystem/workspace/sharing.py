@@ -14,6 +14,7 @@ from . import catalog, downloads
 from .editing import preview_bytes, render_preview
 from .guest_access import GuestScope, ancestry, link_digest
 from .models import Item
+from .pagination import cursor_page
 from .sharing_models import GuestExclusion, GuestLink
 
 
@@ -79,6 +80,8 @@ def guest_admin(request, item_id):
         item = get_object_or_404(Item, pk=item_id)
     return private_response(render(request, "workspace/guest_admin.html", {
         "item": item,
+        "item_url": f"{reverse('workspace')}?folder={item.pk}" if item.kind == "folder"
+        else reverse("item-detail", args=[item.pk]),
         "new_url": new_url,
         "links": item.guest_links.filter(revoked_at__isnull=True)
         .order_by("-created_at").prefetch_related("exclusions__item"),
@@ -108,17 +111,35 @@ def guest_page(request, token, item_id=None):
                 else None
             ),
             download_plan_url=plan_url,
+            guest_view=True,
         ))
     trail = []
     for ancestor in item.lineage():
         trail.append(ancestor)
         if ancestor.pk == scope.link.item_id:
             break
+    query = request.GET.get("q", "").strip()[:256]
+    token_cursor = request.GET.get("cursor")
+    try:
+        focus = UUID(request.GET["focus"]) if request.GET.get("focus") else None
+    except ValueError as error:
+        raise BadRequest("Choose a valid shared file.") from error
+    items = scope.descendants(item).filter(name__icontains=query).select_related("parent") if query else (
+        scope.children(Item.objects.filter(parent=item))
+    )
+    anchor = items.filter(pk=focus).first() if focus and not query and not token_cursor else None
+    page = cursor_page(items, ("kind", "name", "id"), 50, token_cursor,
+                       member=scope.link, scope=["guest", str(item.pk), query], anchor=anchor)
     return private_response(render(request, "workspace/guest_folder.html", {
         "item": item,
         "token": token,
         "trail": list(reversed(trail)),
-        "items": scope.children(Item.objects.filter(parent=item).order_by("kind", "name")),
+        "items": page.items,
+        "page": page,
+        "query": query,
+        "focus": focus,
+        "has_children": bool(page.items) if not query and not token_cursor else
+        scope.children(Item.objects.filter(parent=item)).exists(),
         "download_plan_url": plan_url,
         "guest_view": True,
     }))

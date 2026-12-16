@@ -72,10 +72,19 @@ SELECT jsonb_build_object(
             'schema', fn.nspname, 'table', f.relname,
             'columns', ARRAY(SELECT a.attname FROM unnest(c.confkey) WITH ORDINALITY AS k(num, ord)
               JOIN pg_attribute a ON a.attrelid = c.confrelid AND a.attnum = k.num ORDER BY k.ord)
+          ) END,
+          'referencedKey', CASE WHEN fi.oid IS NOT NULL THEN jsonb_build_object(
+            'name', coalesce(fk_key.conname, fi.relname),
+            'type', CASE WHEN fk_key.contype = 'p' THEN 'primary key'
+              WHEN fk_key.contype = 'u' THEN 'unique constraint' ELSE 'unique index' END
           ) END
         ) ORDER BY c.conname), '[]')
         FROM pg_constraint c LEFT JOIN pg_class f ON f.oid = c.confrelid
-        LEFT JOIN pg_namespace fn ON fn.oid = f.relnamespace WHERE c.conrelid = r.oid
+        LEFT JOIN pg_namespace fn ON fn.oid = f.relnamespace
+        LEFT JOIN pg_class fi ON c.contype = 'f' AND fi.oid = c.conindid
+        LEFT JOIN pg_constraint fk_key ON fk_key.conrelid = c.confrelid
+          AND fk_key.conindid = fi.oid AND fk_key.contype IN ('p', 'u')
+        WHERE c.conrelid = r.oid
       ),
       'indexes', (
         SELECT coalesce(jsonb_agg(jsonb_build_object(

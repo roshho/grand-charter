@@ -2,32 +2,36 @@
 {% load static %}
 {% block title %}{{ item.name }}{% endblock %}
 {% block content %}
-{% if return_url %}<p><a href="{{ return_url }}">Back</a></p>{% endif %}
-<h1>{{ item.name }}</h1>
-<div class="actions">
+{% if return_url and not embedded %}<nav class="breadcrumbs" aria-label="Breadcrumb"><a href="{{ return_url }}">Back</a></nav>{% endif %}
+<header class="folder-heading">
+<div><h1>{{ item.name }}</h1><p class="meta">{{ item.size|filesizeformat }} · {{ item.updated_at|date:"M j, Y" }}</p></div>
+<div class="toolbar">
   {% if download_plan_url %}
     <div data-download-picker data-plan-url="{{ download_plan_url }}">
       <input hidden type="checkbox" checked name="download-item" value="{{ item.id }}">
-      <button type="button" data-download-selected>Download</button>
+      <button class="primary" type="button" data-download-selected>Download</button>
       <span data-download-status aria-live="polite"></span>
     </div>
     <noscript><a href="{{ download_url }}">Download</a></noscript>
   {% else %}
     <a href="{{ download_url }}">Download</a>
   {% endif %}
-  {% if edit_url %}<a href="{{ edit_url }}">Edit</a>{% endif %}
-  {% if versions_url %}<a href="{{ versions_url }}">Version history</a>{% endif %}
+  {% if edit_url %}<a class="button" href="{{ edit_url }}"{% if embedded %} target="_top"{% endif %}>Edit</a>{% endif %}
+  {% if versions_url %}<a class="button" href="{{ versions_url }}"{% if embedded %} target="_top"{% endif %}>Version history</a>{% endif %}
 </div>
+</header>
+<section class="panel preview-content" aria-label="File contents">
 {% if kind == "text" %}
-  <pre style="white-space:pre-wrap;overflow-wrap:anywhere">{{ text }}</pre>
+  <pre>{{ text }}</pre>
   {% if truncated %}<p>Preview shows the first 64 KiB.</p>{% endif %}
 {% elif kind == "image" %}
-  <img src="{{ content_url }}" alt="{{ item.name }}" style="display:block;max-width:100%;height:auto">
+  <img src="{{ content_url }}" alt="{{ item.name }}">
 {% elif kind == "pdf" %}
-  <iframe src="{{ content_url }}" title="PDF preview of {{ item.name }}" style="width:100%;height:74vh;border:0"></iframe>
+  <iframe src="{{ content_url }}" title="PDF preview of {{ item.name }}"></iframe>
 {% else %}
-  <p>Preview unavailable.</p>
+  <p class="empty">Preview unavailable. Download the file to open it.</p>
 {% endif %}
+</section>
 {% endblock %}
 {% block scripts %}
   {{ block.super }}

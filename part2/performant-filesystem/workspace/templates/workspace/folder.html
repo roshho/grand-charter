@@ -6,10 +6,10 @@
   <a href="/"{% if root_drop_id %} data-move-destination="{{ root_drop_id }}"{% endif %}>Workspace</a>
   {% for crumb in breadcrumbs %}<span>/</span><a href="/?folder={{ crumb.id }}"{% if crumb.id in breadcrumb_drop_ids %} data-move-destination="{{ crumb.id }}"{% endif %}>{{ crumb.name }}</a>{% endfor %}
 </nav>
+<header class="folder-heading">
 <h1>{{ view_title }}</h1>
 <div class="toolbar">
-{% if folder %}<a class="button" href="{% url 'workspace_search' %}?folder={{ folder.id }}">Search this folder</a>{% endif %}
-{% if can_write %}
+{% if can_write and not search_form %}
 <form data-create-folder="{{ folder.id }}" class="toolbar" hidden>
   {% csrf_token %}
   <label>Folder name <input name="name" maxlength="240" required></label>
@@ -18,12 +18,14 @@
 <button class="primary" data-new-folder>New folder</button>
 {% endif %}
 {% if folder and request.user.is_superuser %}
+<a class="button" href="{% url 'guest-admin' folder.id %}">Share folder</a>
 <a class="button" href="{% url 'permissions' folder.id %}">Permissions</a>
-<a class="button" href="{% url 'guest-admin' folder.id %}">Guest links</a>
 {% endif %}
 </div>
+</header>
+{% include 'workspace/folder_search.html' %}
 <p data-workspace-status role="status"></p>
-{% if can_write %}{% include 'workspace/uploads.html' %}{% endif %}
+{% if can_write and not search_form %}{% include 'workspace/uploads.html' %}{% endif %}
 {% if move_shortcuts %}
 <nav class="toolbar" aria-label="Workspace folders">
   <span class="meta">Workspace folders</span>
@@ -32,44 +34,75 @@
   {% endfor %}
 </nav>
 {% endif %}
-<section data-download-picker data-plan-url="{% url 'download-plan' %}" aria-label="Files and folders"{% if can_write and writable_ids %} data-move-items{% endif %}>
-  {% if items %}
+<section class="folder-list" aria-label="Files and folders"{% if items or matches %} data-download-picker data-plan-url="{% url 'download-plan' %}"{% endif %}{% if can_write and writable_ids %} data-move-items{% endif %}>
+  {% if search_form and page %}
+    <h2 class="list-heading">Search results</h2>
+    {% if search_in_folder %}<p class="meta">In {{ folder.name }} and its subfolders</p>{% endif %}
+  {% endif %}
+  {% if items or matches %}
   <div class="toolbar table-tools">
     <button type="button" data-download-selected disabled>Download selected</button>
     <span data-download-status aria-live="polite"></span>
     {% if can_write and writable_ids %}<span class="meta">Drag an item onto a writable folder to move it.</span>{% endif %}
   </div>
   {% endif %}
-  <div class="panel">
+  <div class="panel table-panel">
     <table class="file-table">
-      <thead><tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Name</th><th scope="col">Size</th><th scope="col">Modified</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+      <thead><tr><th scope="col">{% if items or matches %}<input type="checkbox" data-select-all aria-label="Select all items on this page">{% else %}<span class="sr-only">Select</span>{% endif %}</th><th scope="col">Name</th><th scope="col">Size</th><th scope="col" class="file-modified">Modified</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
       <tbody>
+      {% if search_form %}
+        {% for result in matches %}
+        <tr>
+          <td><input type="checkbox" name="download-item" value="{{ result.id }}" aria-label="Select {{ result.name }}"></td>
+          <td>
+            <a class="file-name" href="{{ result.location }}"><span aria-hidden="true" class="item-icon {{ result.kind }}"></span>{{ result.name }}</a>
+            {% if result.path %}<div class="file-context">{% for part in result.path %}{{ part.name }}{% if not forloop.last %} / {% endif %}{% endfor %}</div>{% endif %}
+            {% if result.snippet %}<div class="file-context">{{ result.snippet }}</div>{% endif %}
+            {% if result.index_status == 'failed' %}<span class="file-context">Content indexing failed.</span>{% endif %}
+            {% if result.index_status == 'pending' or result.index_status == 'leased' %}<span class="file-context">Content indexing pending.</span>{% endif %}
+          </td>
+          <td>{% if result.kind == 'file' %}{{ result.size|filesizeformat }}{% else %}–{% endif %}</td>
+          <td class="file-modified">{{ result.updated_at|date:"M j, Y" }}</td>
+          <td><a href="{{ result.location }}" aria-label="{% if result.kind == 'folder' %}Open {{ result.name }}{% else %}Show {{ result.name }} in folder{% endif %}">{% if result.kind == 'folder' %}Open{% else %}Show in folder{% endif %}</a></td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" class="empty">{% if search_form.errors %}Update the filters above to search again.{% else %}No matching files or folders.{% endif %}</td></tr>
+        {% endfor %}
+      {% else %}
       {% for item in items %}
-      <tr{% if can_write and item.id in writable_ids %} draggable="true" data-move-item="{{ item.id }}"{% if item.kind == 'folder' %} data-move-destination="{{ item.id }}"{% endif %}{% endif %}>
+      <tr{% if item.id == focus %} id="selected-file" class="selected-file"{% endif %}{% if can_write and item.id in writable_ids %} draggable="true" data-move-item="{{ item.id }}"{% if item.kind == 'folder' %} data-move-destination="{{ item.id }}"{% endif %}{% endif %}>
         <td><input type="checkbox" name="download-item" value="{{ item.id }}" aria-label="Select {{ item.name }}"></td>
-        <td>{% if item.kind == 'folder' %}<a href="/?folder={{ item.id }}" draggable="false">{{ item.name }}</a> <span class="meta">Folder</span>{% else %}<a href="{% url 'preview' item.id %}" draggable="false">{{ item.name }}</a>{% endif %}</td>
+        <td>{% if item.kind == 'folder' %}<a class="file-name" href="/?folder={{ item.id }}" draggable="false"><span class="item-icon folder" aria-hidden="true"></span>{{ item.name }}</a>{% else %}<a class="file-name" href="{% url 'preview' item.id %}" data-file-preview draggable="false"><span class="item-icon file" aria-hidden="true"></span>{{ item.name }}</a>{% endif %}</td>
         <td>{% if item.kind == 'file' %}{{ item.size|filesizeformat }}{% else %}<span aria-hidden="true">–</span>{% endif %}</td>
-        <td>{{ item.updated_at|date:"M j, Y" }}</td>
+        <td class="file-modified">{{ item.updated_at|date:"M j, Y" }}</td>
         <td>{% if item.id in writable_ids or request.user.is_superuser %}<a href="{% url 'item-detail' item.id %}" draggable="false" aria-label="Manage {{ item.name }}">Manage</a>{% endif %}</td>
       </tr>
       {% endfor %}
       {% if not items or can_write and writable_ids %}
       <tr data-empty-folder{% if items %} hidden{% endif %}><td colspan="5" class="empty">{% if request.GET.cursor %}No items on this page.{% elif folder %}This folder is empty.{% else %}No files or folders have been shared directly with you.{% endif %}</td></tr>
       {% endif %}
+      {% endif %}
       </tbody>
     </table>
   </div>
 </section>
-{% if page.previous or page.next or request.GET.cursor %}
-<nav aria-label="Folder pages" class="toolbar">
-  {% if page.previous %}<a href="{% querystring cursor=page.previous %}">Previous</a>{% endif %}
-  {% if page.next %}<a href="{% querystring cursor=page.next %}">Next</a>{% endif %}
-  {% if request.GET.cursor and not page.items %}<a href="{% querystring cursor=None %}">First page</a>{% endif %}
+{% if numbered and page.has_other_pages %}
+<nav aria-label="Search result pages" class="toolbar">
+  {% if page.has_previous %}<a class="button" href="{% querystring page=page.previous_page_number %}">Previous</a>{% endif %}
+  <span class="meta">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+  {% if page.has_next %}<a class="button" href="{% querystring page=page.next_page_number %}">Next</a>{% endif %}
+</nav>
+{% elif page.previous or page.next or request.GET.cursor %}
+<nav aria-label="{% if search_form %}Search result pages{% else %}Folder pages{% endif %}" class="toolbar">
+  {% if page.previous %}<a class="button" href="{% querystring cursor=page.previous focus=None %}">Previous</a>{% endif %}
+  {% if page.next %}<a class="button" href="{% querystring cursor=page.next focus=None %}">Next</a>{% endif %}
+  {% if request.GET.cursor and not page.items %}<a href="{% querystring cursor=None focus=None %}">First page</a>{% endif %}
 </nav>
 {% endif %}
+{% include 'workspace/preview_dialog.html' %}
 {% endblock %}
 {% block scripts %}
 <script src="{% static 'workspace/app.js' %}" defer></script>
 <script src="{% static 'workspace/downloads.js' %}" defer></script>
-{% if can_write %}<script src="{% static 'workspace/uploads.js' %}" defer></script>{% endif %}
+{% if can_write and not search_form %}<script src="{% static 'workspace/uploads.js' %}" defer></script>{% endif %}
 {% endblock %}

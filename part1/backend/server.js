@@ -7,13 +7,16 @@ import { profileRelationships } from './catalog/relationship-profile.js';
 import { CapacityError, InputError } from './input-error.js';
 import { runSelect } from './query/execute.js';
 import { generateSql } from './query/translate.js';
+import { explainSchema } from './catalog/explain.js';
 
 const assets = new Map(await Promise.all([
   ['/', 'index.html', 'text/html'],
+  ['/ai-guide.js', 'ai-guide.js', 'text/javascript'],
   ['/api.js', 'api.js', 'text/javascript'],
   ['/app.js', 'app.js', 'text/javascript'],
   ['/catalog-panels.js', 'catalog-panels.js', 'text/javascript'],
   ['/dom.js', 'dom.js', 'text/javascript'],
+  ['/foreign-keys.js', 'foreign-keys.js', 'text/javascript'],
   ['/join-reviews.js', 'join-reviews.js', 'text/javascript'],
   ['/query-context.js', 'query-context.js', 'text/javascript'],
   ['/query-panel.js', 'query-panel.js', 'text/javascript'],
@@ -61,6 +64,7 @@ function errorMessage(error, route) {
   if (error.code === '57014') return 'The database operation timed out.';
   if (route === '/api/query' && /^\d[A-Z\d]{4}$/.test(error.code ?? '')) return error.message;
   if (route === '/api/generate') return 'The model request failed. Check network access and try again.';
+  if (route === '/api/explain') return 'The AI guide could not generate an explanation. Check the gateway configuration and try again.';
   return 'The database request failed. Check the URL, network access, and TLS certificate.';
 }
 
@@ -72,6 +76,7 @@ const handlers = new Map([
   ['/api/join-suggestions', body => suggestJoins(body.connection, body.source, body.schema)],
   ['/api/relationship-profile', body => profileRelationships(body.connection, body.focus)],
   ['/api/generate', body => generateSql(body.question, body.metadata)],
+  ['/api/explain', body => explainSchema(body.metadata)],
   ['/api/query', body => runSelect(body.connection, body.sql)]
 ]);
 

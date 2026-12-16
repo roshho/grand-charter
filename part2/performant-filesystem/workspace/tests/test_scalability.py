@@ -86,6 +86,26 @@ class CursorTests(TestCase):
         self.assertEqual(self.client.get("/api/search/", {**params, "cursor": params["cursor"] + "x"}).status_code, 400)
         self.assertEqual(self.client.get("/api/search/", {"q": "invoice"}).json()["total"], 55)
 
+    def test_workspace_search_opens_folders_and_reveals_a_file_beyond_the_first_page(self):
+        Item.objects.bulk_create([
+            Item(parent=self.folder, kind="file", name=f"before {number:03}", blob="e" * 64, revision=uuid4())
+            for number in range(105)
+        ])
+        target = Item.objects.create(parent=self.folder, kind="file", name="closing memo.txt",
+                                     blob="e" * 64, revision=uuid4())
+        found = self.client.get("/", {"q": "Batch 104", "folder": self.folder.pk})
+        self.assertContains(found, f'href="/?folder={self.folders[104].pk}"')
+        self.assertNotContains(found, "Batch 103")
+
+        found = self.client.get("/", {"q": "closing memo", "folder": self.folder.pk})
+        self.assertContains(found, f"?folder={self.folder.pk}&amp;focus={target.pk}#selected-file")
+        folder = self.client.get("/", {"folder": self.folder.pk, "focus": target.pk})
+        self.assertContains(folder, 'id="selected-file"')
+        self.assertContains(folder, target.name)
+        self.assertContains(folder, "Previous")
+        AccessRule.objects.create(member=self.reader, item=target, access="deny")
+        self.assertNotContains(self.client.get("/", {"folder": self.folder.pk, "focus": target.pk}), target.name)
+
 
 @skipUnlessDBFeature("has_select_for_no_key_update")
 class WorkspaceLockTests(TransactionTestCase):

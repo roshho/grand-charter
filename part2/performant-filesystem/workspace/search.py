@@ -14,7 +14,8 @@ from django.db import DatabaseError, OperationalError, connection, transaction
 from django.db.models import Case, F, OuterRef, Q, Subquery, TextField, Value, When
 from django.db.models.functions import Greatest, Lower, StrIndex, Substr
 from django.http import Http404, JsonResponse
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404
+from django.urls import reverse
 from django.utils import timezone
 
 from . import access, catalog, storage
@@ -151,9 +152,12 @@ def search_folder(member, form):
     return None
 
 
-def results_for(member, form, requested_page=None, *, cursor=None, folder=None):
-    query = Item.objects.filter(kind="file")
+def results_for(member, form, requested_page=None, *, cursor=None, folder=None, include_folders=False):
     values = form.cleaned_data
+    include_folders = include_folders and values["q"] and not (
+        values["type"] or values["min_size"] is not None or values["max_size"] is not None
+    )
+    query = Item.objects.filter(parent__isnull=False) if include_folders else Item.objects.filter(kind="file")
     ordering = ["name", "id"]
     current = IndexJob.objects.filter(item=OuterRef("pk"), revision=OuterRef("revision"))
     query = query.annotate(index_status=Subquery(current.values("state")[:1]))
@@ -196,11 +200,12 @@ def results_for(member, form, requested_page=None, *, cursor=None, folder=None):
         items = list(page)
     else:
         scope = {**values, "folder": str(folder.pk) if folder else None}
-        page = cursor_page(query, ordering, 50, cursor, member=member, scope=["search", scope],
+        cursor_scope = ["search", scope, "workspace"] if include_folders else ["search", scope]
+        page = cursor_page(query, ordering, 50, cursor, member=member, scope=cursor_scope,
                            authorize=access.readable_search_files)
         items = page.items
     paths = access.visible_paths(member, items)
-    return page, [
+    results = [
         {
             "id": item.pk,
             "name": item.name,
@@ -212,21 +217,35 @@ def results_for(member, form, requested_page=None, *, cursor=None, folder=None):
         }
         for item in items if item.pk in paths
     ]
+    return page, results
+
+
+def workspace_results(member, form, cursor, folder, requested_page=None):
+    page, results = results_for(member, form, requested_page, cursor=cursor, folder=folder, include_folders=True)
+    items = {item.pk: item for item in (page.items if cursor is not None else page)}
+    home = reverse("workspace")
+    root_id = catalog.root_folder().pk
+    for result in results:
+        item = items[result["id"]]
+        path = result["path"]
+        if item.kind == "folder":
+            location = f"{home}?folder={item.pk}"
+        else:
+            if path:
+                parent = f"folder={path[-1]['id']}&"
+            else:
+                # A directly shared file may have an unreadable parent.
+                parent = "" if item.parent_id == root_id else "shared=1&"
+            location = f"{home}?{parent}focus={item.pk}#selected-file"
+        result.update(kind=item.kind, location=location, updated_at=item.updated_at)
+    return page, results
 
 
 @login_required
 def search_page(request):
-    form = SearchForm(request.GET)
-    context = {"form": form}
-    if form.is_valid():
-        folder = context["folder"] = search_folder(request.user, form)
-        if "page" in request.GET and "cursor" not in request.GET:
-            context["page"], context["results"] = results_for(request.user, form, request.GET["page"], folder=folder)
-        else:
-            context["cursor_page"], context["results"] = results_for(
-                request.user, form, cursor=request.GET.get("cursor", ""), folder=folder,
-            )
-    return render(request, "workspace/search.html", context)
+    from .views import workspace
+
+    return workspace(request, legacy_search=True)
 
 
 @login_required

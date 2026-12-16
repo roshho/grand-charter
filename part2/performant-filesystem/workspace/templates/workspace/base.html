@@ -8,12 +8,16 @@
   <link rel="stylesheet" href="{% static 'workspace/app.css' %}">
 </head>
 <body>
-  <header class="top"><a class="brand" href="/">Grand Charter</a>
-  {% if request.user.is_authenticated %}
-  <nav class="session" aria-label="Workspace"><a href="/">Files</a><a href="/?shared=1">Shared with me</a><a href="{% url 'workspace_search' %}">Search</a>{% if request.user.is_superuser %}<a href="{% url 'indexing-dashboard' %}">Indexing</a>{% endif %}</nav>
+  {% if not embedded %}
+  <header class="top">
+  {% if guest_view %}<span class="brand">Grand Charter</span><span class="guest-label">Guest access · Read only</span>
+  {% else %}<a class="brand" href="/">Grand Charter</a>{% endif %}
+  {% if request.user.is_authenticated and not guest_view %}
+  <nav class="session workspace-nav" aria-label="Workspace"><a href="/">Files</a><a href="/?shared=1">Shared with me</a>{% if request.user.is_superuser %}<a href="{% url 'indexing-dashboard' %}">Indexing</a>{% endif %}</nav>
   <div class="session"><span>{{ request.user.username }}</span><form action="/logout/" method="post">{% csrf_token %}<button class="quiet">Sign out</button></form></div>
   {% endif %}</header>
-  <main class="layout">{% block content %}{% endblock %}</main>
+  {% endif %}
+  <main class="layout{% if embedded %} embedded{% endif %}">{% block content %}{% endblock %}</main>
   {% block scripts %}{% endblock %}
 </body>
 </html>

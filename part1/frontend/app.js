@@ -1,15 +1,19 @@
 import { post } from './api.js';
 import {
-  renderInterfaces, renderObjects, renderRelation, renderRelations, renderRelationships, renderReview
+  findingKey, renderInterfaces, renderObjects, renderRelation, renderRelations, renderReview
 } from './catalog-panels.js';
 import { byId as $, count, element, showStatus, table } from './dom.js';
+import { setupAiGuide } from './ai-guide.js';
+import { foreignKeys, relationKey, renderForeignKeys } from './foreign-keys.js';
 import { setupQueryPanel } from './query-panel.js';
-import { createRelationshipGraph, relationKey } from './relationship-graph.js';
+import { createRelationshipGraph } from './relationship-graph.js';
 import { compareSnapshots } from './snapshot-diff.js';
 import { datasourceKey, deleteSnapshot, listSnapshots, readSnapshot, saveSnapshot } from './snapshot-history.js';
 import { loadJoinReviews, saveJoinReviews } from './join-reviews.js';
 
 const state = { connection: '', snapshot: null, tab: 'relations', selected: null, relationPage: null, loading: false, joinReviews: [] };
+let foreignKeyPage = 0;
+const ai = setupAiGuide(state, openRelation);
 let interfaceRequest = null;
 const scopedInterfaces = new Map();
 let comparisonRequest = 0;
@@ -28,6 +32,39 @@ const graph = createRelationshipGraph($('graph-panel'), {
   }
 });
 
+function readDecisions(connection) {
+  try {
+    const decisions = JSON.parse(localStorage.getItem(`schema-explorer:cleanup:${datasourceKey(connection)}`));
+    return decisions && typeof decisions === 'object' && !Array.isArray(decisions) ? decisions : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveDecision(id, value) {
+  if (value) state.decisions[id] = value;
+  else delete state.decisions[id];
+  try {
+    localStorage.setItem(`schema-explorer:cleanup:${datasourceKey(state.connection)}`, JSON.stringify(state.decisions));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function indexCatalog(snapshot) {
+  const relations = new Map(snapshot.relations.map(relation => [relationKey(relation), relation]));
+  const keys = foreignKeys(snapshot.relations);
+  const byRelation = new Map();
+  for (const edge of keys) {
+    for (const id of new Set([relationKey(edge.from), relationKey(edge.to)])) {
+      if (!byRelation.has(id)) byRelation.set(id, []);
+      byRelation.get(id).push(edge);
+    }
+  }
+  return { relations, keys, byRelation };
+}
+
 async function loadSchema(connection, refresh = false) {
   if (state.loading) return;
   state.loading = true;
@@ -39,11 +76,15 @@ async function loadSchema(connection, refresh = false) {
     const { snapshot, databases } = await post('schema', { connection, includeInterfaces: false, refresh });
     state.connection = connection;
     state.snapshot = snapshot;
+    state.catalog = indexCatalog(snapshot);
     state.joinReviews = loadJoinReviews(connection, snapshot);
+    state.decisions = readDecisions(connection);
+    ai.reset();
     interfaceRequest = null;
     scopedInterfaces.clear();
     state.selected = null;
     state.relationPage = null;
+    foreignKeyPage = 0;
     $('workspace').hidden = false;
     $('connection').value = '';
     $('connection').type = 'password';
@@ -59,6 +100,8 @@ async function loadSchema(connection, refresh = false) {
       : 'This database has no user tables or views.';
     $('schema-filter').replaceChildren(new Option('All schemas', ''), ...snapshot.schemas.map(name => new Option(name, name)));
     $('relation-search').value = '';
+    $('relation-kind').value = '';
+    $('foreign-key-search').value = '';
     $('baseline').value = '';
     $('comparison').replaceChildren();
     showStatus('history-status', '');
@@ -157,17 +200,76 @@ function showInterfaces(snapshot, schema) {
   panel.append(actions, status);
 }
 
+function openRelation(relation, indexName) {
+  const filter = $('schema-filter');
+  if (filter.value && filter.value !== relation.schema) filter.value = relation.schema;
+  $('relation-search').value = '';
+  $('relation-kind').value = '';
+  state.tab = 'relations';
+  state.selected = relationKey(relation);
+  state.relationPage = null;
+  renderPanel();
+  const more = $('relation-definitions');
+  if (indexName && more) {
+    more.open = true;
+    const row = [...more.querySelectorAll('[data-index]')].find(item => item.dataset.index === indexName);
+    if (row) {
+      row.tabIndex = -1;
+      row.focus();
+    } else more.querySelector('summary').focus();
+  } else $('relation-detail').querySelector('h3')?.focus();
+}
+
+function inspectObject(object) {
+  if (object.table) {
+    openRelation({ schema: object.schema, name: object.table }, object.name);
+    return;
+  }
+  const filter = $('schema-filter');
+  if (filter.value && filter.value !== object.schema) filter.value = object.schema;
+  state.tab = 'objects';
+  renderPanel();
+  const definition = [...$('objects-panel').querySelectorAll('[data-object]')]
+    .find(node => node.dataset.object === relationKey(object));
+  if (definition) {
+    definition.open = true;
+    definition.querySelector('summary').focus();
+  }
+}
+
+const relationContext = () => ({
+  catalog: state.catalog,
+  openRelation,
+  openGraph() {
+    state.tab = 'graph';
+    renderPanel();
+    $('graph-focus').click();
+    $('graph-relation').focus();
+  },
+  interpretation: ai.interpretation,
+  explain(relation) {
+    state.selected = relationKey(relation);
+    state.tab = 'ai';
+    renderPanel();
+    ai.focusRelation();
+  },
+  showJoins(relation, mount) {
+    graph.show(state.snapshot, $('schema-filter').value, relationKey(relation), state.joinReviews, mount);
+  }
+});
+
 const renderers = {
   relations(snapshot, schema) {
-    const { selected, page } = renderRelations(snapshot, schema, state.selected, state.relationPage);
+    const { selected, page } = renderRelations(snapshot, schema, state.selected, state.relationPage, relationContext());
     state.selected = selected;
     state.relationPage = page;
   },
-  relationships: renderRelationships,
+  relationships: (_, schema) => renderForeignKeys(state.catalog, schema, foreignKeyPage, openRelation),
   graph: (snapshot, schema) => graph.show(snapshot, schema, state.selected, state.joinReviews),
   objects: renderObjects,
   interfaces: showInterfaces,
-  review: renderReview
+  review: (snapshot, schema) => renderReview(snapshot, schema, { decisions: state.decisions, saveDecision, inspectObject }),
+  ai: ai.show
 };
 
 function renderPanel() {
@@ -205,8 +307,22 @@ function filterRelations() {
   state.relationPage = null;
   renderPanel();
 }
-$('schema-filter').addEventListener('change', filterRelations);
+$('schema-filter').addEventListener('change', () => {
+  foreignKeyPage = 0;
+  filterRelations();
+});
 $('relation-search').addEventListener('input', filterRelations);
+$('relation-kind').addEventListener('change', filterRelations);
+$('foreign-key-search').addEventListener('input', () => {
+  foreignKeyPage = 0;
+  renderPanel();
+});
+for (const [control, direction] of [['foreign-key-previous', -1], ['foreign-key-next', 1]]) {
+  $(control).addEventListener('click', () => {
+    foreignKeyPage += direction;
+    renderPanel();
+  });
+}
 for (const [control, direction] of [['relation-previous', -1], ['relation-next', 1]]) {
   $(control).addEventListener('click', () => {
     state.relationPage += direction;
@@ -218,12 +334,18 @@ $('relation-list').addEventListener('click', event => {
   if (!button) return;
   state.selected = button.dataset.relation;
   for (const option of $('relation-list').children) option.setAttribute('aria-pressed', String(option === button));
-  renderRelation(state.snapshot.relations.find(relation => relationKey(relation) === state.selected));
+  renderRelation(state.catalog.relations.get(state.selected), relationContext());
 });
 
 function snapshotForExport() {
   const suggestedRelationships = graph.review(state.snapshot) ?? state.joinReviews;
-  return suggestedRelationships.length ? { ...state.snapshot, suggestedRelationships } : state.snapshot;
+  const snapshot = { ...state.snapshot };
+  if (suggestedRelationships.length) snapshot.suggestedRelationships = suggestedRelationships;
+  if (Object.keys(state.decisions).length) snapshot.cleanupReview = snapshot.cleanupReview?.map(finding => {
+    const decision = state.decisions[findingKey(finding)];
+    return decision ? { ...finding, decision } : finding;
+  });
+  return snapshot;
 }
 
 $('download').addEventListener('click', async () => {

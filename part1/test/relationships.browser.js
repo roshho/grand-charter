@@ -96,10 +96,10 @@ test('review relationships in the browser', { timeout: 90_000 }, async t => {
     browser('select', '#graph-relation', '--by', 'label', 'large_fixture.relation_559');
     assert.match(browser('get', 'text', '#graph-canvas'), /relation_559/);
     browser('click', '[data-tab=relations]');
-    assert.equal(browser('get', 'count', '#relation-list button'), '60');
+    assert.ok(Number(browser('get', 'count', '#relation-list button')) <= 12);
     assert.match(browser('get', 'text', '#relation-detail'), /relation_559/);
     browser('click', '#relation-previous');
-    assert.equal(browser('get', 'count', '#relation-list button'), '100');
+    assert.equal(browser('get', 'count', '#relation-list button'), '12');
     browser('click', '[data-tab=graph]');
 
     browser('select', '#schema-filter', '--by', 'label', 'All schemas');
@@ -244,6 +244,44 @@ test('review relationships in the browser', { timeout: 90_000 }, async t => {
     assert.match(browser('get', 'text', '#comparison'), /0 changes/);
     browser('click', '#delete-snapshot');
     browser('wait', '--fn', 'document.getElementById("history-status").textContent === "Saved snapshot deleted."');
+  });
+
+  await t.test('inspect referenced keys, review findings, and explain the selected table', () => {
+    browser('select', '#schema-filter', 'catalog_fixture');
+    browser('click', '[data-tab=relationships]');
+    browser('fill', '#foreign-key-search', 'work_item_fk');
+    const key = browser('get', 'text', '#foreign-key-results');
+    assert.match(key, /organization_id → organization_id[\s\S]*item_number → item_number[\s\S]*primary key · work_items_pkey/);
+    browser('click', '#foreign-key-results button:nth-of-type(2)');
+    assert.match(browser('get', 'text', '#relation-detail h3'), /work_items/);
+    browser('click', '#relation-detail > .relation-heading button');
+    assert.equal(browser('eval', 'document.getElementById("ai-scope").value === "relation"'), 'true');
+    assert.match(browser('get', 'text', '#ai-status'), /AI_GATEWAY_API_KEY/);
+    browser('click', '[data-tab=review]');
+    const card = browser('eval', `[...document.querySelectorAll('#review-findings article')]
+      .findIndex(item => item.textContent.includes('Matching B-tree indexes')) + 1`);
+    const indexCard = `#review-findings article:nth-child(${card})`;
+    browser('click', `${indexCard} button:first-child`);
+    assert.equal(browser('eval', 'document.activeElement.dataset.index === "projects_by_organization"'), 'true');
+    browser('click', '[data-tab=review]');
+    browser('select', `${indexCard} select`, 'planned');
+    assert.match(browser('get', 'text', `${indexCard} .status`), /Decision saved/);
+  });
+
+  await t.test('approve a suggested join on the relation itself', () => {
+    browser('click', '[data-tab=relations]');
+    browser('select', '#schema-filter', 'suggestion_fixture');
+    browser('fill', '#relation-search', 'suggestion_fixture.notes');
+    browser('click', '.inline-joins > button');
+    browser('wait', '--fn', 'document.querySelector(".inline-joins button[data-decision=approved]") !== null');
+    const row = browser('eval', `[...document.querySelectorAll('.inline-joins tbody tr')]
+      .findIndex(item => item.textContent.includes('suggestion_fixture.projects')) + 1`);
+    const candidate = `.inline-joins tbody tr:nth-child(${row})`;
+    browser('click', `${candidate} button[data-decision=approved]`);
+    assert.match(browser('get', 'text', candidate), /Approved/);
+    browser('click', '[data-tab=graph]');
+    browser('click', '#graph-focus');
+    assert.match(browser('get', 'text', '#graph-edges'), /suggestion_fixture\.projects[\s\S]*Approved/);
   });
   assert.equal(browser('errors'), '');
 });

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { reviewSchema } from '../backend/catalog/review.js';
+import { explainSchema } from '../backend/catalog/explain.js';
 import { inferShape } from '../backend/catalog/shapes.js';
 import { compareSnapshots } from '../frontend/snapshot-diff.js';
 import { datasourceKey } from '../frontend/snapshot-history.js';
@@ -185,4 +186,28 @@ test('text-to-SQL sends schema context and parses a structured AI Gateway respon
     error: { type: 'rate_limit_exceeded', message: 'Rate limit exceeded' }
   }, { status: 429 }));
   await assert.rejects(generateSql('Count accounts.', metadata), /AI Gateway returned HTTP 429/);
+});
+
+test('AI guide requests structured explanations and keeps only known relation IDs', async t => {
+  const oldKey = process.env.AI_GATEWAY_API_KEY;
+  process.env.AI_GATEWAY_API_KEY = 'test-key';
+  t.after(() => {
+    if (oldKey === undefined) delete process.env.AI_GATEWAY_API_KEY;
+    else process.env.AI_GATEWAY_API_KEY = oldKey;
+  });
+  const metadata = { scope: 'public.accounts', relations: [{ id: 0, schema: 'public', name: 'accounts' }] };
+  const expected = { overview: 'Account records', relations: [{ id: 0, purpose: 'Stores accounts.' }],
+    relationships: [], questions: ['What defines an active account?'] };
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    const body = JSON.parse(options.body);
+    assert.equal(body.providerOptions.openai.store, false);
+    assert.deepEqual(JSON.parse(body.prompt.find(message => message.role === 'user').content[0].text), metadata);
+    const response = { ...expected, relations: [...expected.relations, { id: 1, purpose: 'Unknown table.' }] };
+    return Response.json({
+      content: [{ type: 'text', text: JSON.stringify(response) }],
+      finishReason: { unified: 'stop', raw: 'stop' },
+      usage: { inputTokens: { total: 12 }, outputTokens: { total: 8 } }
+    });
+  });
+  assert.deepEqual(await explainSchema(metadata), expected);
 });

@@ -1,40 +1,57 @@
 {% extends "workspace/base.html" %}
+{% load static %}
 
 {% block title %}Guest links for {{ item.name }}{% endblock %}
 
 {% block content %}
-<section>
-  <h1>Guest links for {{ item.name }}</h1>
+<nav class="breadcrumbs" aria-label="Breadcrumb"><a href="{{ item_url }}">{{ item.name }}</a><span aria-hidden="true">/</span><span aria-current="page">Sharing</span></nav>
+<header class="folder-heading">
+  <div>
+    <h1>Share {{ item.name }}</h1>
+    <p class="meta">Anyone with a guest link can view and download the items you share.</p>
+  </div>
   <form method="post">
     {% csrf_token %}
-    <button type="submit" name="action" value="create">Create read-only link</button>
+    <button type="submit" class="primary" name="action" value="create">Create read-only link</button>
   </form>
-  {% if new_url %}
-    <p>
-      <label for="new-guest-url">Copy this link now</label>
-      <input id="new-guest-url" value="{{ new_url }}" size="62" readonly>
-    </p>
-  {% endif %}
+</header>
+{% if new_url %}
+<section class="share-card panel" aria-labelledby="new-link-title">
+  <h2 id="new-link-title">Guest link ready</h2>
+  <label for="new-guest-url">Copy this link now. It only appears here once.</label>
+  <div class="search-bar">
+    <input id="new-guest-url" value="{{ new_url }}" readonly>
+    <button type="button" class="primary" data-copy-link hidden>Copy link</button>
+    <a class="button" href="{{ new_url }}" target="_blank" rel="noopener noreferrer">Open guest view</a>
+  </div>
+  <p data-copy-status role="status"></p>
+</section>
+{% endif %}
+<section class="folder-list" aria-labelledby="active-links-title">
+  <h2 id="active-links-title">Active links</h2>
   {% for link in links %}
-    <section>
-      <h2>Link {{ link.pk|stringformat:"s"|slice:":8" }}</h2>
-      <p>Created {{ link.created_at|date:"M j, Y H:i" }}</p>
-      <form method="post">
-        {% csrf_token %}
-        <input type="hidden" name="link" value="{{ link.pk }}">
-        <button type="submit" name="action" value="revoke">Revoke link</button>
-      </form>
-      {% if options %}
+    <article class="share-card panel">
+      <header class="folder-heading">
+        <div>
+          <h3>Link {{ link.pk|stringformat:"s"|slice:":8" }}</h3>
+          <p class="meta">Created {{ link.created_at|date:"M j, Y H:i" }}</p>
+        </div>
         <form method="post">
           {% csrf_token %}
           <input type="hidden" name="link" value="{{ link.pk }}">
-          <label for="exclude-{{ link.pk }}">Exclude a file or folder</label>
-          <select id="exclude-{{ link.pk }}" name="exclusion" required>
-            <option value="">Choose an item</option>
-            {% for option, path in options %}
-              <option value="{{ option.pk }}">{{ path }}</option>
-            {% endfor %}
-          </select>
+          <button type="submit" class="danger" name="action" value="revoke">Revoke link</button>
+        </form>
+      </header>
+      {% if options %}
+        <form method="post" class="toolbar exclude-form">
+          {% csrf_token %}
+          <input type="hidden" name="link" value="{{ link.pk }}">
+          <label for="exclude-{{ link.pk }}">Exclude a file or folder
+            <select id="exclude-{{ link.pk }}" name="exclusion" required>
+              <option value="">Choose an item</option>
+              {% for option, path in options %}<option value="{{ option.pk }}">{{ path }}</option>{% endfor %}
+            </select>
+          </label>
           <button type="submit" name="action" value="exclude">Exclude</button>
         </form>
       {% endif %}
@@ -46,9 +63,11 @@
           <button type="submit" name="action" value="include">Include {{ exclusion.item.name }} again</button>
         </form>
       {% endfor %}
-    </section>
+    </article>
   {% empty %}
-    <p>No active guest links.</p>
+    <p class="empty panel share-card">No active guest links.</p>
   {% endfor %}
 </section>
 {% endblock %}
+
+{% block scripts %}<script src="{% static 'workspace/app.js' %}" defer></script>{% endblock %}

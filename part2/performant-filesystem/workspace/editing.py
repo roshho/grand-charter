@@ -89,7 +89,7 @@ def preview_bytes(request, item):
 
 def render_preview(
     request, item, *, content_url, download_url, edit_url=None, return_url=None, download_plan_url=None,
-    versions_url=None,
+    versions_url=None, guest_view=False,
 ):
     """Build the same preview for a named member or an authorized guest."""
     with open_item_blob(item, cache=True) as source:
@@ -97,6 +97,7 @@ def render_preview(
     kind = _preview_kind(_preview_mime(item, prefix))
     truncated = item.size > len(prefix)
     text = codecs.getincrementaldecoder("utf-8")().decode(prefix, final=not truncated) if kind == "text" else ""
+    embedded = request.GET.get("embedded") == "1"
     response = render(request, "workspace/preview.html", {
         "item": item,
         "kind": kind,
@@ -108,8 +109,13 @@ def render_preview(
         "edit_url": edit_url,
         "versions_url": versions_url,
         "return_url": return_url,
+        "guest_view": guest_view,
+        "embedded": embedded,
     })
     response["Cache-Control"] = "private, no-store"
+    if embedded:
+        response["X-Frame-Options"] = "SAMEORIGIN"
+        response["Content-Security-Policy"] = "frame-ancestors 'self'"
     return response
 
 

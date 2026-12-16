@@ -11,7 +11,7 @@ from django.db.models import Q
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, render
 
-from . import access, catalog, multipart, object_storage, storage, uploads
+from . import access, catalog, multipart, object_storage, search, storage, uploads
 from .models import AccessRule, Item
 from .pagination import cursor_page
 
@@ -75,9 +75,11 @@ def folder_items(user, folder):
     return access.readable_children(user, folder)
 
 
-def folder_page(user, folder, token):
-    return cursor_page(folder_items(user, folder), FOLDER_ORDER, FOLDER_PAGE_SIZE, token,
-                       member=user, scope=["folder", str(folder.pk)])
+def folder_page(user, folder, token, focus=None):
+    items = folder_items(user, folder)
+    anchor = items.filter(pk=focus).first() if focus and not token else None
+    return cursor_page(items, FOLDER_ORDER, FOLDER_PAGE_SIZE, token,
+                       member=user, scope=["folder", str(folder.pk)], anchor=anchor)
 
 
 def folder_context(user, page):
@@ -107,22 +109,46 @@ def folders(request, folder_id=None):
     return JsonResponse({**item_data(folder), "items": [item_data(item) for item in items]})
 
 
+def workspace_search(request, folder, shared):
+    data = request.GET.copy()
+    if data.get("search_scope") == "all" or shared:
+        data.pop("folder", None)
+    form = search.SearchForm(data)
+    if not form.is_valid():
+        return {"search_form": form}
+    search_scope = folder if form.cleaned_data["folder"] else None
+    numbered = "page" in data and "cursor" not in data
+    cursor = None if numbered else data.get("cursor", "")
+    page, matches = search.workspace_results(request.user, form, cursor, search_scope, data.get("page"))
+    return {"search_form": form, "page": page, "numbered": numbered, "matches": matches,
+            "search_in_folder": bool(search_scope)}
+
+
 @login_required
-def workspace(request):
+def workspace(request, legacy_search=False):
     token = request.GET.get("cursor")
-    if request.GET.get("shared") == "1":
-        page = cursor_page(access.shared_items(request.user), FOLDER_ORDER, FOLDER_PAGE_SIZE, token,
-                           member=request.user, scope=["shared"])
+    focus = item_id(request.GET["focus"]) if request.GET.get("focus") else None
+    searching = legacy_search or request.GET.get("search") == "1" or "q" in request.GET
+    shared = request.GET.get("shared") == "1"
+    if shared:
+        items = access.shared_items(request.user)
+        anchor = items.filter(pk=focus).first() if focus and not searching and not token else None
+        context = workspace_search(request, None, True) if searching else folder_context(
+            request.user, cursor_page(items, FOLDER_ORDER, FOLDER_PAGE_SIZE, token,
+                                      member=request.user, scope=["shared"], anchor=anchor))
         return render(request, "workspace/folder.html", {
-            "view_title": "Shared with me",
-            **folder_context(request.user, page),
+            "view_title": "Shared with me", "shared": True, "focus": focus, **context,
         })
     folder_id = request.GET.get("folder")
     folder = catalog.folder_by_id(item_id(folder_id)) if folder_id else catalog.root_folder()
-    context = folder_context(request.user, folder_page(request.user, folder, token))
-    can_write = access.member_access(request.user, folder) == "write"
+    level = access.member_access(request.user, folder)
+    if folder.parent_id and level == "deny":
+        raise Http404
+    context = workspace_search(request, folder, False) if searching else folder_context(
+        request.user, folder_page(request.user, folder, token, focus))
+    can_write = level == "write"
     breadcrumbs = access.visible_path(request.user, folder)
-    if can_write and context["writable_ids"] and folder.parent_id:
+    if can_write and context.get("writable_ids") and folder.parent_id:
         root = catalog.root_folder()
         shown_ids = {crumb["id"] for crumb in breadcrumbs} | {root.pk}
         candidates = Item.objects.filter(pk__in=shown_ids, kind="folder").exclude(pk=folder.pk)
@@ -135,7 +161,7 @@ def workspace(request):
         )
     return render(request, "workspace/folder.html", {
         "folder": folder, "view_title": folder.name, **context,
-        "can_write": can_write, "breadcrumbs": breadcrumbs,
+        "can_write": can_write, "breadcrumbs": breadcrumbs, "focus": focus,
     })
 
 
