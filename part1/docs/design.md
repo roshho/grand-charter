@@ -4,7 +4,9 @@
 
 | Location | Responsibility |
 | --- | --- |
-| `frontend/` | Browser interaction, JSON download, and snapshot comparison |
+| `frontend/app.js` | Browser session state, navigation, JSON download, and snapshot comparison |
+| `frontend/catalog-panels.js` and `frontend/relationship-graph.js` | Catalog rendering and relationship review |
+| `frontend/query-panel.js` | SQL drafting and query results |
 | `backend/catalog/` | PostgreSQL catalog extraction, JSON shape inference, and schema cleanup review. Relationship discovery and evidence belong here. |
 | `backend/query/` | English-to-SQL translation and query execution. Query plan validation and compilation belong here when the shared access flow is added. |
 | `backend/postgres.js` | PostgreSQL connection settings, TLS, and the shared read-only transaction |

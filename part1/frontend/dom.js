@@ -1,3 +1,16 @@
+export const byId = id => document.getElementById(id);
+
+export function count(number, noun) {
+  return `${number.toLocaleString()} ${noun}${number === 1 ? '' : 's'}`;
+}
+
+export function showStatus(id, message, isError = false) {
+  const node = byId(id);
+  node.textContent = message;
+  node.hidden = !message;
+  node.classList.toggle('error', isError);
+}
+
 export function element(tag, value, className) {
   const node = document.createElement(tag);
   if (value != null) node.textContent = value;

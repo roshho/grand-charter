@@ -8,7 +8,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import BadRequest, PermissionDenied
 from django.db import transaction
 from django.db.models import Q
-from django.http import FileResponse, Http404, JsonResponse
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, render
 
 from . import access, catalog, storage, uploads
@@ -152,21 +152,6 @@ def upload_file(request, upload_id):
             raise
         return JsonResponse({"error": "The upload disk is full. Free space and retry."}, status=507)
     return JsonResponse(outcome, status=201)
-
-
-@login_required
-def file_download(request, item_id):
-    item = get_object_or_404(Item, pk=item_id, kind="file")
-    if access.member_access(request.user, item) == "deny":
-        raise Http404
-    try:
-        source = storage.open_blob(item.blob)
-    except FileNotFoundError as error:
-        raise Http404 from error
-    response = FileResponse(source, as_attachment=True, filename=item.name, content_type="application/octet-stream")
-    response["Cache-Control"] = "private, no-store"
-    response["X-Content-Type-Options"] = "nosniff"
-    return response
 
 
 @login_required

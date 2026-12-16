@@ -1,59 +1,108 @@
 # PostgreSQL Schema Explorer
 
-Requires Node.js 22.9 or newer and access to a PostgreSQL 14+ server.
+## Start the explorer
 
-- `frontend/` contains the browser interface and snapshot comparison.
-- `backend/catalog/` contains schema extraction and JSON interface inference.
-- `backend/query/` contains English-to-SQL translation and read-only query execution.
-- `test/` contains the unit, integration, and browser tests and a disposable PostgreSQL fixture.
+Install Node.js **22.9 or newer** and npm. Use a PostgreSQL **14 or newer** server you can reach, or start the sample database below.
 
-See [Part 1 design](docs/design.md) for the current flow, user access, and enum handling. The [relationship graph spec](.scratch/relationship-graph/spec.md) covers the graph and proposed join suggestions.
-
-Run these commands from the `grand-charter` directory.
+From the repository root, run these commands and leave the process running.
 
 ```sh
 cd part1
+node --version
 npm ci
 npm start
 ```
 
-Open [Schema Explorer](http://127.0.0.1:4173), paste the staging connection URL, and select **Analyze schema**. The supplied URL opens `postgres`. Select **tuliplaw** in the database picker to view the populated database on the same server.
+Open [Schema Explorer](http://127.0.0.1:4173), paste a PostgreSQL connection URL, and select **Analyze schema**. Use a read-only role. The supplied staging URL initially opens `postgres`. Select **tuliplaw** in the database picker to explore the populated database.
 
-- Browse tables, views, columns, foreign keys, indexes, enums, sequences, routines, triggers, and row security policies. **Download JSON** exports a snapshot of the selected database. **Compare** accepts an earlier export and lists added, removed, and changed objects.
-- **Schema review** reports enum types with matching labels or no recorded dependents, enum labels that differ only by case or spacing, matching ordinary B-tree indexes, and invalid indexes. The JSON snapshot includes the findings and suggested actions. Check application queries and business meanings before planning a migration. A reference table is worth reviewing when users need to manage the list of choices themselves.
-- **Interfaces** shows structural types observed in JSON and JSONB fields. Sampling reads up to 25 rows per eligible relation and ignores values larger than 16 KiB. The export includes coverage gaps and property shapes. Scalar sample values stay out of the export. Declared application interfaces require the application's source code.
-- **Relationship graph** shows incoming and outgoing foreign keys for a selected relation, including standalone tables. Switch to **Schema overview** to browse all relations in scope. Select an edge in the diagram or the relationship table to inspect its ordered column pairs and validation status.
-- **Suggest joins** checks plausible single-column joins for the focused table. PostgreSQL returns match counts from up to 250 source rows per candidate. Review the counts before approving or dismissing a suggestion. **Download JSON** includes the current review under `suggestedRelationships` when available. The review lasts until you analyze a fresh snapshot.
+### Try the sample database
+
+With Docker running and Docker Compose v2 installed, open a second terminal in `part1` and start the PostgreSQL 16 fixture. It loads sample data automatically and listens on local port `55432`.
+
+```sh
+docker compose -f test/compose.yaml up -d --wait
+```
+
+Paste this fixture URL into the explorer.
+
+```text
+postgres://explorer:explorer_fixture_password@127.0.0.1:55432/schema_explorer_test
+```
+
+Select `catalog_fixture.projects` to find the `organization_id` foreign key and the `active_projects_by_organization` index. **Interfaces** shows the structure of `projects.metadata`. Download the JSON and choose the same file under **Compare** to see zero changes.
+
+### Local settings
+
+Set these values in `part1/.env` or in the shell before running `npm start`. Restart the explorer after changing them.
+
+| Variable | When to set it |
+| --- | --- |
+| `PORT` | Use another local port if `4173` is occupied. Open the URL printed at startup. |
+| `PGSSLROOTCERT` | Give the path to a PEM certificate bundle if your remote PostgreSQL server uses a private CA. |
+| `AI_GATEWAY_API_KEY` | Enable text-to-SQL drafting with a Vercel AI Gateway key. |
+| `AI_GATEWAY_MODEL` | Override the default `openai/gpt-4.1-mini`. Choose a Gateway model that supports structured output. |
+
+The explorer listens on loopback and keeps the connection URL in memory for the active tab. It verifies TLS on remote connections and uses the AWS certificate bundle for RDS unless `PGSSLROOTCERT` is set. If the connection fails, check that the server is reachable and that the URL includes a username and database name. If the database is empty, check the database picker.
+
+## Explore a snapshot
+
+- Browse tables, views, columns, foreign keys, indexes, enums, sequences, routines, triggers, and row security policies. **Download JSON** exports the selected database. **Compare** lists changes against an earlier export.
+- **Schema review** reports enum types with matching labels or no recorded dependents, enum labels that differ only by case or spacing, matching ordinary B-tree indexes, and invalid indexes. The JSON export includes the findings and suggested actions. Check application queries and business meanings before planning a migration.
+- **Interfaces** shows structural types observed in JSON and JSONB fields. Sampling reads up to 25 rows per eligible relation and skips values over 16 KiB. The export contains property shapes and sampling coverage. Declared application interfaces require the application’s source code.
+- **Relationship graph** shows incoming and outgoing foreign keys, including ordered column pairs and validation status. Switch to **Schema overview** to browse the selected schema.
+- **Suggest joins** checks plausible single-column joins using up to 250 source rows per candidate. You can approve or dismiss suggestions after reviewing the matches. The export contains the current review under `suggestedRelationships` when available. Analyzing a fresh snapshot clears the review.
 
 ### Text to SQL
 
-Add your Vercel AI Gateway key to `part1/.env` and restart `npm start`. [Create an AI Gateway API key](https://vercel.com/docs/ai-gateway/getting-started#create-an-api-key)
+Set `AI_GATEWAY_API_KEY` as shown above and restart the explorer. The AI SDK sends the question and selected table, column, foreign-key, and enum metadata to AI Gateway. Review or edit the draft before running it. The explorer executes it in a read-only transaction with a 10-second statement timeout and a 100-row preview. [Create an AI Gateway API key](https://vercel.com/docs/ai-gateway/getting-started#create-an-api-key)
 
 ```dotenv
 AI_GATEWAY_API_KEY=your_vercel_ai_gateway_key
 ```
 
-The Vercel AI SDK sends the question and selected catalog context through AI Gateway. The default model is `openai/gpt-4.1-mini`. To change it, set `AI_GATEWAY_MODEL` to a Gateway model ID that supports structured output. Review or edit the draft before running it. The query runs in a read-only transaction with a 10-second statement timeout and a 100-row preview.
+## Run the tests
 
-The server listens on loopback and keeps connection credentials in memory for the active tab. Remote connections verify TLS. AWS RDS uses the AWS certificate bundle, and other private CAs can be configured with `PGSSLROOTCERT`. Use a read-only PostgreSQL role for exploration.
-
-## Verify the explorer
-
-Run these commands from `part1`.
+Run these commands from `part1` after `npm ci`. Unit tests run on their own.
 
 ```sh
 npm test
+```
+
+Start the sample database for the integration and browser tests. Both suites start their own explorer process.
+
+```sh
 docker compose -f test/compose.yaml up -d --wait
 npm run test:integration
+```
+
+The browser suite also needs `agent-browser` on your `PATH` and a Chrome installation. [agent-browser installation](https://agent-browser.dev/installation)
+
+```sh
+npm install --global agent-browser
+agent-browser install
 npm run test:browser
 ```
 
-The unit tests cover interface inference, snapshot comparison, schema review, and the mocked model response. The integration tests use the real HTTP server and a local PostgreSQL 16 fixture to check extraction, read-only query limits, and join evidence under restricted reads and timeouts. The browser tests require `agent-browser` and Chrome. They check the diagram, edge details, and review export, including a 460-relation schema.
+If Chrome is already installed, you can point `AGENT_BROWSER_EXECUTABLE_PATH` at its executable when running the browser tests. [Use an existing Chrome installation](https://agent-browser.dev/installation#custom-browser)
 
-To check the interface in a browser, keep the fixture running, start the app with `npm start`, and connect using `postgres://explorer:explorer_fixture_password@127.0.0.1:55432/schema_explorer_test`. Select the `projects` table under `catalog_fixture`. It should show the `organization_id` foreign key and `active_projects_by_organization` index. **Interfaces** should show `projects.metadata`. Download the JSON and upload it under **Compare** to see zero changes.
+The integration suite checks extraction, read-only query limits, and join evidence against PostgreSQL. The browser suite covers relationship diagrams, edge details, and review export, including a 460-relation schema.
 
-Stop the disposable database when you finish.
+Stop the explorer with **Ctrl+C**. To remove the disposable fixture, run the following command. PostgreSQL fixture data is recreated on the next start.
 
 ```sh
 docker compose -f test/compose.yaml down
 ```
+
+## Code layout
+
+| Location | Responsibility |
+| --- | --- |
+| `frontend/app.js` | Connection flow, shared snapshot state, navigation, and JSON export and comparison |
+| `frontend/catalog-panels.js` | Relation, foreign-key, object, interface, and review panels |
+| `frontend/query-panel.js` | SQL drafting, execution, and result display |
+| `frontend/relationship-graph.js` | Relationship diagram and join-suggestion review |
+| `backend/catalog/` | Catalog queries, JSON shape inference, schema review, and join evidence |
+| `backend/query/` | SQL drafting and read-only query execution |
+| `test/` | Unit, integration, and browser tests and the sample PostgreSQL fixture |
+
+See the [design notes](docs/design.md) and [relationship graph spec](.scratch/relationship-graph/spec.md) for more detail.
