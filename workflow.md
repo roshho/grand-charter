@@ -2,6 +2,33 @@
 
 Part 1 reads an existing PostgreSQL database and helps you understand its structure and data. Part 2 is a file workspace. It uses PostgreSQL to track the folder tree, access rules, and jobs, and stores the actual files separately. The decisions below describe the implementation on `main`. Each **Next change** describes an improvement to the component itself.
 
+## Recorded timing improvements
+
+These comparisons use local PostgreSQL fixtures and synthetic files. Each percentage is the reduction in elapsed time within its benchmark.
+
+### Part 1 · Schema Explorer timings
+
+| Measurement | Fresh connection | Reused connection | Time reduction |
+| --- | ---: | ---: | ---: |
+| Catalog read transaction on loopback, median | 3.41 ms | 0.70 ms | 79.5% |
+| Same read with 8 ms of artificial delay in each direction, median | 68.06 ms | 66.35 ms | 2.5% |
+
+The connection benchmark used 15 transactions per mode and ran the same scalar read each time. In a separate test, the catalog cache served 20 overlapping requests with one catalog capture. [Connection reuse benchmark](docs/scalability-spec.md#connection-reuse) · [Catalog cache test](docs/scalability-spec.md#verified-results)
+
+### Part 2 · File workspace timings
+
+| Measurement | Baseline | With change | Time reduction | Source |
+| --- | ---: | ---: | ---: | --- |
+| First folder response for 10,000 entries, median. Full list to a 100-entry cursor page. | 207.35 ms | 13.61 ms | 93.4% | [Pagination](docs/scalability-spec.md#verified-results) |
+| Load 100 entries after entry 9,000. Offset to cursor, one warm database run. | 9.726 ms | 0.199 ms | 98.0% | [Pagination](docs/scalability-spec.md#verified-results) |
+| First 50 search results, median. Exact count to cursor with a next-page check. | 143.71 ms | 89.48 ms | 37.7% | [Pagination](docs/scalability-spec.md#verified-results) |
+| Reader search returning 50 results. Permission and breadcrumb lookups batched. | ~862 ms | 261 ms | ~69.7% | [Permission batching](part2/performant-filesystem/docs/benchmarks.md#recorded-results) |
+| Indexing wait after uploading 10,000 text documents. One worker reuses its connection. | 89.6 s | 1.2 s | 98.7% | [Indexer connection reuse](part2/performant-filesystem/docs/benchmarks.md#indexer-connection-reuse) |
+| Full upload, transfer, and indexing workload with the same one-worker change. | 182.0 s | 92.3 s | 49.3% | [Indexer connection reuse](part2/performant-filesystem/docs/benchmarks.md#indexer-connection-reuse) |
+| Time until all 120 Word and PDF files were searchable. One fixed worker to automatic scaling. | 14.58 s | 6.39 s | 56.2% | [Mixed Word/PDF indexing](part2/performant-filesystem/docs/benchmarks.md#mixed-wordpdf-indexing) |
+| Queue-to-searchable p95 for the last 50 completions in that run. | 12.95 s | 4.57 s | 64.7% | [Mixed Word/PDF indexing](part2/performant-filesystem/docs/benchmarks.md#mixed-wordpdf-indexing) |
+| Folder browsing during a 144 MiB ZIP build, median of six requests. ZIP preparation moved off the single web thread. | 3,199 ms | 39 ms | 98.8% | [Background ZIP benchmark](docs/scalability-spec.md#worker-and-storage-verification) |
+
 ## Part 1 · PostgreSQL Schema Explorer
 
 The workflow starts with a read-only database connection. The explorer captures the database structure, then you can follow relationships, sample JSON fields, compare a saved capture, or draft a SQL query. Use `make explorer` to start it and `make fixture` to start the sample database. [Explorer quick start](part1/README.md)
