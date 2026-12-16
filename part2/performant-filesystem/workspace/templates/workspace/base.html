@@ -10,14 +10,29 @@
 <body>
   {% if not embedded %}
   <header class="top">
-  {% if guest_view %}<span class="brand">Grand Charter</span><span class="guest-label">Guest access · Read only</span>
-  {% else %}<a class="brand" href="/">Grand Charter</a>{% endif %}
-  {% if request.user.is_authenticated and not guest_view %}
-  <nav class="session workspace-nav" aria-label="Workspace"><a href="/">Files</a><a href="/?shared=1">Shared with me</a>{% if request.user.is_superuser %}<a href="{% url 'indexing-dashboard' %}">Indexing</a>{% endif %}</nav>
-  <div class="session"><span>{{ request.user.username }}</span><form action="/logout/" method="post">{% csrf_token %}<button class="quiet">Sign out</button></form></div>
-  {% endif %}</header>
+    <div class="workspace-brand">
+      {% if guest_view %}<span class="brand"><span class="brand-mark" aria-hidden="true">GC</span>Grand Charter</span>
+      {% else %}<a class="brand" href="/"><span class="brand-mark" aria-hidden="true">GC</span>Grand Charter</a>{% endif %}
+      <span class="product-name">File workspace</span>
+    </div>
+    {% if guest_view %}<span class="guest-label">Guest access · Read only</span>
+    {% elif request.user.is_authenticated %}
+    <div class="session"><span>{{ request.user.username }}</span><form action="/logout/" method="post">{% csrf_token %}<button class="quiet">Sign out</button></form></div>
+    {% endif %}
+  </header>
   {% endif %}
-  <main class="layout{% if embedded %} embedded{% endif %}">{% block content %}{% endblock %}</main>
+  <div class="workspace-shell{% if request.user.is_authenticated and not guest_view and not embedded %} has-rail{% endif %}">
+    {% if request.user.is_authenticated and not guest_view and not embedded %}
+    <nav class="workspace-nav" aria-label="Workspace">
+      {% with route=request.resolver_match.url_name %}
+      <a href="/"{% if request.GET.shared != '1' and route != 'indexing-dashboard' %} aria-current="{% if route == 'workspace' and not folder.parent_id and not search_form %}page{% else %}location{% endif %}"{% endif %}>Files</a>
+      <a href="/?shared=1"{% if request.GET.shared == '1' %} aria-current="{% if search_form %}location{% else %}page{% endif %}"{% endif %}>Shared with me</a>
+      {% if request.user.is_superuser %}<a href="{% url 'indexing-dashboard' %}"{% if route == 'indexing-dashboard' %} aria-current="page"{% endif %}>Indexing</a>{% endif %}
+      {% endwith %}
+    </nav>
+    {% endif %}
+    <main class="layout{% if embedded %} embedded{% endif %}">{% block content %}{% endblock %}</main>
+  </div>
   {% block scripts %}{% endblock %}
 </body>
 </html>

@@ -1,16 +1,13 @@
 {% if can_write %}
-<section class="panel" aria-label="Upload" data-upload-destination="{{ folder.id }}" data-upload-member="{{ request.user.pk }}">
+<section class="upload-area" aria-label="Upload" data-upload-destination="{{ folder.id }}" data-upload-member="{{ request.user.pk }}">
   {% csrf_token %}
-  <ul class="items">
-    <li class="toolbar">
-      <button type="button" data-upload-choose-files>Upload files</button>
-      <button type="button" data-upload-choose-folder>Upload folder</button>
-      <span>Or drop files and folders here.</span>
-      <button type="button" data-upload-refresh hidden>Refresh folder</button>
-      <input type="file" data-upload-files multiple hidden>
-      <input type="file" data-upload-folder webkitdirectory multiple hidden>
-    </li>
-  </ul>
+  <div class="toolbar upload-target">
+    <span class="upload-arrow" aria-hidden="true">↓</span>
+    <span>Drop files or folders here to upload</span>
+    <button type="button" data-upload-refresh hidden>Refresh folder</button>
+    <input type="file" data-upload-files multiple hidden>
+    <input type="file" data-upload-folder webkitdirectory multiple hidden>
+  </div>
   <p data-upload-notice role="status"></p>
   <ul class="items" aria-label="Upload queue" data-upload-list></ul>
   <dialog data-upload-conflict aria-labelledby="upload-conflict-title">

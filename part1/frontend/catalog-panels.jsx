@@ -41,7 +41,7 @@ export function Relations({ page, setPage, search, setSearch, kind, setKind, sel
       <div id="relation-list" className="relation-list" ref={list}>
         {items.map(item => <button key={relationKey(item)} type="button" className="relation-option"
           data-relation={relationKey(item)} aria-pressed={item === relation}
-          onClick={() => select(relationKey(item))}>
+          onClick={() => select(relationKey(item), window.matchMedia('(max-width: 700px)').matches)}>
           <strong>{item.name}</strong><span>{item.schema} · {item.kind}</span>
         </button>)}
       </div>
@@ -76,6 +76,7 @@ function RelationDetail({ relation, catalog, openRelation, openGraph, explain, i
     relation.parents.length || relation.constraints.length || relation.indexes.length || relation.triggers.length ||
     relation.rowSecurity || relation.policies.length;
   return <div id="relation-detail" className="panel-content" ref={detail}>
+    <a className="back-to-relations" href="#relation-search">↑ Back to relation search</a>
     <div className="relation-heading">
       <div><p className="object-kind">{relation.schema} · {relation.kind}</p><h3 tabIndex={-1}>{relation.name}</h3></div>
       <button type="button" onClick={() => explain(relation)}>Explain with AI</button>
@@ -88,13 +89,6 @@ function RelationDetail({ relation, catalog, openRelation, openGraph, explain, i
         ['Foreign keys', outgoing.length], ['Referenced by', keys.filter(edge => relationKey(edge.to) === id).length]
       ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
     </dl>
-    <section className="detail-section">
-      <div className="relation-heading"><h4>Relationships</h4>
-        <button type="button" className="link-button" onClick={() => openGraph(relation)}>View graph</button></div>
-      {keys.length ? <ForeignKeyCards keys={keys} openRelation={openRelation} relations={catalog.relations}/>
-        : <p className="muted">No declared foreign keys connect this relation.</p>}
-      <div className="inline-joins"><JoinSuggestions relation={relation} schema={schema} joins={joins}/></div>
-    </section>
     <Detail title="Columns">
       <Table headers={['Name', 'Type', 'Key', 'Required', 'Default or expression']}
         rows={relation.columns.map(column => [
@@ -103,6 +97,13 @@ function RelationDetail({ relation, catalog, openRelation, openGraph, explain, i
           column.nullable ? 'No' : 'Yes', <code>{column.default ?? (column.identity ? 'identity' : '')}</code>
         ])}/>
     </Detail>
+    <section className="detail-section">
+      <div className="relation-heading"><h4>Relationships</h4>
+        <button type="button" className="link-button" onClick={() => openGraph(relation)}>View graph</button></div>
+      {keys.length ? <ForeignKeyCards keys={keys} openRelation={openRelation} relations={catalog.relations}/>
+        : <p className="muted">No declared foreign keys connect this relation.</p>}
+      <div className="inline-joins"><JoinSuggestions relation={relation} schema={schema} joins={joins}/></div>
+    </section>
     {Boolean(hasDefinitions) && <Entry title="Database definitions" id="relation-definitions">
       {relation.viewDefinition && <Detail title="View definition"><pre>{relation.viewDefinition}</pre></Detail>}
       {(relation.partitionKey || relation.partitionBound) && <Detail title="Partitioning">

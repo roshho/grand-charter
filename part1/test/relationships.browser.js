@@ -72,15 +72,21 @@ test('review relationships in the browser', { timeout: 90_000 }, async t => {
     assert.match(browser('get', 'text', '#graph-status'), /No declared foreign keys/);
 
     browser('set', 'viewport', '390', '844');
-    browser('focus', '#graph-relation');
-    focus('catalog_fixture.organizations');
-    assert.equal(browser('eval', `(() => {
-      const viewport = document.querySelector('.graph-viewport').getBoundingClientRect();
-      const selected = document.querySelector('.graph-node[aria-pressed="true"]').getBoundingClientRect();
-      return selected.left >= viewport.left && selected.right <= viewport.right &&
-        document.documentElement.scrollWidth <= innerWidth;
-    })()`), 'true');
-    browser('set', 'viewport', '1440', '900');
+    try {
+      browser('select', '#section-picker', 'relationships');
+      assert.equal(browser('is', 'visible', '#relationships-panel'), 'true');
+      browser('select', '#section-picker', 'graph');
+      browser('focus', '#graph-relation');
+      focus('catalog_fixture.organizations');
+      assert.equal(browser('eval', `(() => {
+        const viewport = document.querySelector('.graph-viewport').getBoundingClientRect();
+        const selected = document.querySelector('.graph-node[aria-pressed="true"]').getBoundingClientRect();
+        return selected.left >= viewport.left && selected.right <= viewport.right &&
+          document.documentElement.scrollWidth <= innerWidth;
+      })()`), 'true');
+    } finally {
+      browser('set', 'viewport', '1440', '900');
+    }
   });
 
   await t.test('browse and search a schema without hiding incoming cross-schema edges', () => {
@@ -215,9 +221,12 @@ test('review relationships in the browser', { timeout: 90_000 }, async t => {
     assert.match(browser('get', 'text', '#graph-edges'), /alternatives_fixture\.legacy_projects[\s\S]*Approved/);
     assert.equal(downloadReview().suggested.find(item => item.target.name === 'legacy_projects').reviewStatus, 'approved');
 
+    browser('find', 'role', 'button', 'click', '--name', 'Change connection');
+    assert.equal(browser('eval', 'document.activeElement.id'), '"connection"');
     browser('fill', '#connection', connection);
     browser('click', '#connect');
-    browser('wait', '--text', 'Connected to schema_explorer_test');
+    browser('wait', '--fn', 'document.getElementById("connection-status").textContent === "Connected"');
+    assert.equal(browser('is', 'visible', '#connection-card'), 'false');
     const reloaded = downloadReview();
     assert.equal(reloaded.suggested.find(item => item.target.name === 'legacy_projects').reviewStatus, 'approved');
     assert.equal(reloaded.suggested.find(item => item.target.name === 'projects').reviewStatus, 'dismissed');

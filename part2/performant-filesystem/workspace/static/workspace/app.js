@@ -1,24 +1,43 @@
 const folderForm = document.querySelector("[data-create-folder]");
 if (folderForm) {
-  document.querySelector("[data-new-folder]").addEventListener("click", (event) => {
-    folderForm.hidden = false;
-    event.currentTarget.hidden = true;
-    folderForm.elements.name.focus();
+  const dialog = folderForm.closest("dialog");
+  const trigger = document.querySelector("[data-new-folder]");
+  const cancel = dialog.querySelector("[data-cancel-folder]");
+  const submit = dialog.querySelector('button[type="submit"]');
+  const error = dialog.querySelector("[data-folder-error]");
+  trigger.addEventListener("click", () => dialog.showModal());
+  cancel.addEventListener("click", () => dialog.close());
+  dialog.addEventListener("cancel", event => {
+    if (submit.disabled) event.preventDefault();
+  });
+  dialog.addEventListener("close", () => {
+    folderForm.reset();
+    error.textContent = "";
+    trigger.focus();
   });
   folderForm.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const status = document.querySelector("[data-workspace-status]");
+    if (submit.disabled) return;
+    error.textContent = "";
+    submit.disabled = cancel.disabled = true;
+    submit.textContent = "Creating…";
     try {
       const response = await fetch("/api/folders/", {
         method: "POST",
         headers: {"Content-Type": "application/json", "X-CSRFToken": folderForm.elements.csrfmiddlewaretoken.value},
         body: JSON.stringify({parent: folderForm.dataset.createFolder, name: folderForm.elements.name.value}),
       });
-      if (response.ok) location.reload();
-      else status.textContent = (await response.json()).error;
+      if (response.ok) {
+        location.reload();
+        return;
+      }
+      error.textContent = (await response.json()).error;
     } catch {
-      status.textContent = "Could not create the folder. Try again.";
+      error.textContent = "Could not create the folder. Try again.";
     }
+    submit.disabled = cancel.disabled = false;
+    submit.textContent = "Create folder";
+    folderForm.elements.name.focus();
   });
 }
 
@@ -42,6 +61,7 @@ const previewDialog = document.querySelector("[data-preview-dialog]");
 if (previewDialog?.showModal) {
   const frame = previewDialog.querySelector("[data-preview-frame]");
   const fullPage = previewDialog.querySelector("[data-full-preview]");
+  const title = previewDialog.querySelector("h2");
   let trigger;
   document.addEventListener("click", event => {
     const link = event.target.closest("[data-file-preview]");
@@ -50,6 +70,8 @@ if (previewDialog?.showModal) {
     event.preventDefault();
     trigger = link;
     const url = new URL(link.href);
+    title.textContent = link.textContent.trim();
+    frame.title = `Preview of ${title.textContent}`;
     fullPage.href = url.href;
     url.searchParams.set("embedded", "1");
     frame.src = url.href;
