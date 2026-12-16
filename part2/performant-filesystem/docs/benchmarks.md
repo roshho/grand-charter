@@ -27,7 +27,7 @@ A separate reader check found all 10,000 documents through a direct share in 329
 
 The filename trigram index remains deferred. PostgreSQL skipped the candidate index in the combined filename and content query. Combining candidates with `UNION ALL` reduced one selective filename query from 65 ms to 17 ms and increased a broad filename query from 116 ms to 6.6 seconds. A version with separate subqueries showed mixed results. Filename matching still uses a case-insensitive substring search, and document text uses the existing PostgreSQL full-text index.
 
-`--multi-user` uses the `writer` and `admin` accounts for simultaneous uploads and the `reader` account for downloads, browsing, and search. To compare indexer counts, run that workload in separate fresh Compose projects with `docker compose up -d --scale indexer=1` and `--scale indexer=2`. Record time to finish the indexing backlog and browse and search latency during transfers.
+`--multi-user` uses the `writer` and `admin` accounts for simultaneous uploads and the `reader` account for downloads, browsing, and search. To compare fixed indexer counts with the current supervisor, select a fixed count on the **Indexing** page in each fresh Compose project. Record time to finish the indexing backlog and browse and search latency during transfers.
 
 Both multi-user runs uploaded the 1,000-file folder and 10,000-document corpus. The transfer phase overlapped two 500 MiB uploads with a 32 MiB reader download. The reader then downloaded both 500 MiB files and verified their byte counts. The workload client ran inside the web container, so the peak includes the client and filesystem cache.
 
@@ -40,7 +40,7 @@ Both multi-user runs uploaded the 1,000-file folder and 10,000-document corpus. 
 | Median search during transfers | 523 ms | 218 ms |
 | Peak web container memory | 1.33 GiB | 1.33 GiB |
 
-Compose defaults to one indexer. Each indexer peaked at about 53 MiB in these runs. With both indexers active, an edited document became searchable by its new text and remained subject to its current access rules.
+Each indexer peaked at about 53 MiB in these fixed-count runs. With both indexers active, an edited document became searchable by its new text and remained subject to its current access rules.
 
 ## Indexer connection reuse
 
@@ -54,3 +54,26 @@ Three fresh runs on x86-64 Linux used PostgreSQL 17.12, two Gunicorn web process
 | Median search during transfers | 172 ms | 164 ms | 164 ms |
 
 One updated worker kept up with this text corpus. The transfer phase yielded only four to six search samples per run. Use a longer, representative Word and PDF workload on the deployment storage before sizing more workers.
+
+## Mixed Word/PDF indexing
+
+Run this command from `part2/performant-filesystem` with the Python requirements installed and an isolated workspace running its PostgreSQL indexer pool:
+
+```sh
+python -m scripts.indexing_stress --pairs 60
+```
+
+It uploads 60 DOCX and 60 PDF files in one batch using three client upload slots. It verifies the searchable count, samples the worker pool during the import, and waits for the configured idle capacity. Select a fixed count or automatic scaling from **Indexing** before each run. Use a fresh workspace for each comparison so the queue and latency samples all belong to that run.
+
+One fixed and one automatic run on the same Linux host used fresh PostgreSQL 17.12 databases, file storage on tmpfs, and two Gunicorn processes with four threads each. Both indexed all 120 generated documents. The automatic pool started with one worker, reached four during the import, and returned to one after its idle delay.
+
+| Measurement | Fixed at one | Automatic |
+| --- | ---: | ---: |
+| Upload duration | 1.09 s | 1.62 s |
+| Wait after the last upload | 13.49 s | 4.77 s |
+| All files searchable | 14.58 s | 6.39 s |
+| Queue-to-searchable p95, last 50 completions | 12.95 s | 4.57 s |
+| Peak workers | 1 | 4 |
+| Workers after idle | 1 | 1 |
+
+The live check also changed the fixed target from one to two and back, replaced a killed worker, and resumed automatic mode without restarting the supervisor. These results cover a local burst of small synthetic documents.

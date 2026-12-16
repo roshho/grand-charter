@@ -1,6 +1,6 @@
 # Performant filesystem architecture
 
-This design implements [the Part 2 spec](../.scratch/spec.md). The filesystem runs as one Django application and one indexing process from the same codebase. PostgreSQL owns the folder tree, permissions, current file versions, and pending work. A Docker volume holds file bytes. Collabora is a separate local service for Word editing.
+This design implements [the Part 2 spec](../.scratch/spec.md). The filesystem runs a Django web service and an indexing supervisor from the same codebase. PostgreSQL owns the folder tree, permissions, current file versions, and pending work. A Docker volume holds file bytes. Collabora is a separate local service for Word editing.
 
 ## Usage
 
@@ -61,7 +61,9 @@ flowchart LR
     Access --> PG[(PostgreSQL)]
     Catalog --> PG
     Search --> PG
-    Worker[Index worker] --> PG
+    Supervisor[Adaptive indexer supervisor] --> Worker[Index worker processes]
+    Supervisor --> PG
+    Worker --> PG
     Worker --> Bytes
     Bytes --> Disk[(Local file volume)]
 ```
@@ -76,7 +78,7 @@ flowchart LR
 | Editor sessions | Owns expiring per-file editing sessions and revision checks. Plain-text saves and Collabora saves publish through the catalog. |
 | HTTP and WOPI | Decode requests, authenticate callers, and map domain results to responses. They supply validated inputs and use the same access checks as the rest of the app. |
 
-Django renders the folder, search, sharing, and admin pages. Browser JavaScript handles folder drag and drop, the transfer queue, local save pickers, and inline editing. Run the index worker as a Django management process. PostgreSQL is also its durable queue.
+Django renders the folder, search, sharing, and admin pages. Browser JavaScript handles folder drag and drop, the transfer queue, local save pickers, and inline editing. The indexing supervisor runs separate worker processes against the durable PostgreSQL queue.
 
 ## Access and moves
 
@@ -117,6 +119,8 @@ Catalog publication makes the filename searchable immediately. The search query 
 
 The worker claims a job with a short transaction and a recoverable lease. It reuses its database connection while draining the queue and releases it before sleeping with no work or after a disconnect. Extract text outside the transaction. Read UTF-8 text, extract text from DOCX and selectable PDF pages, and use a local DOC reader such as Antiword for binary Word files. Bound parsing time, output, and memory. Commit the extracted text only if the item still points at the job's revision. Search stops using the old revision as soon as a save commits. Extraction failure leaves the filename available and reports the indexing failure. Expired claims can be retried after restart. [PostgreSQL queue locking](https://www.postgresql.org/docs/current/sql-select.html#SQL-FOR-UPDATE-SHARE), [Debian Antiword package](https://packages.debian.org/stable/antiword)
 
+One supervisor per PostgreSQL database monitors the queue and starts additional workers within configured bounds. It retains capacity until the queue has been idle long enough, then signals extra workers to finish their current jobs and exit. The administrator can select a fixed count or return to automatic scaling while the service runs. The dashboard combines the supervisor heartbeat with each worker's current lease and reports queue age, indexing latency, and failed jobs.
+
 ## Editing
 
 Each publication records the file revision, editor, timestamp, and immutable blob reference in the same transaction as the current pointer and indexing job. The migration records the latest version for existing files. Members with current Write access can download older revisions or restore one. A restore verifies the current revision and publishes a new revision using the retained bytes. Earlier versions survive until the file is deleted, and offline cleanup checks all retained references.
@@ -133,7 +137,7 @@ For DOC or DOCX, launch Collabora with a short-lived credential bound to the use
 | A physical directory tree mirrored in PostgreSQL | A move changes both a disk path and metadata. Retries and recovery need to reconcile the two trees. Active editor sessions also need a path-to-ID lookup. |
 | Materialized effective access for each user and item | Lists become direct joins. A folder move or grant change rewrites access rows for its affected descendants and users, with a risk of stale authorization until the rewrite finishes. |
 
-Use one durable PostgreSQL worker for extraction. Extracting in the upload request would delay completion and make parsing failures part of the upload contract. A separate queue service would add another deployment dependency and a second commit boundary for publishing a file and scheduling its work.
+Use the durable PostgreSQL queue for extraction. Extracting in the upload request would delay completion and make parsing failures part of the upload contract. A separate queue service would add another deployment dependency and a second commit boundary for publishing a file and scheduling its work.
 
 ## Checks before calling the design proven
 

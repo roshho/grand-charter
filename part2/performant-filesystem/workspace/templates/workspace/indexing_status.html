@@ -1,0 +1,49 @@
+<section aria-labelledby="queue-title">
+  <h2 id="queue-title">Queue</h2>
+  <dl class="indexing-metrics">
+    <div><dt>Waiting</dt><dd>{{ status.waiting }}</dd></div>
+    <div><dt>Indexing</dt><dd>{{ status.indexing }}</dd></div>
+    <div><dt>Failed</dt><dd>{{ status.failed }}</dd></div>
+    <div><dt>Oldest wait</dt><dd>{% if status.oldest_wait_seconds is not None %}{{ status.oldest_wait_seconds }} s{% else %}—{% endif %}</dd></div>
+    <div><dt>Time to searchable (p95)</dt><dd>{% if status.recent_count %}{{ status.recent_p95_seconds }} s{% else %}—{% endif %}</dd></div>
+  </dl>
+  {% if status.recent_count %}<p class="meta">Time to searchable uses the last {{ status.recent_count }} indexed revision{{ status.recent_count|pluralize }}.</p>{% endif %}
+</section>
+<section aria-labelledby="workers-title">
+  <h2 id="workers-title">Workers</h2>
+  {% if status.online %}
+  <p class="meta">{{ status.workers|length }} running · target {{ status.target_workers }}</p>
+  {% if status.workers %}
+  <ul class="toolbar indexing-workers">
+    {% for worker in status.workers %}
+    <li class="panel"><strong>PID {{ worker.pid }}</strong><span>{{ worker.state }}</span></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% else %}
+  <p>Waiting for an indexer pool heartbeat.</p>
+  {% endif %}
+</section>
+{% if status.failed_jobs %}
+<section aria-labelledby="failures-title">
+  <h2 id="failures-title">Recent failures</h2>
+  <div class="panel">
+    <table class="permissions">
+      <thead><tr><th scope="col">File</th><th scope="col">Reason</th><th scope="col">Action</th></tr></thead>
+      <tbody>
+      {% for job in status.failed_jobs %}
+        <tr>
+          <td>{{ job.item__name }}</td>
+          <td>{{ job.failure_reason|default:"Indexing failed." }}</td>
+          <td>
+            <form action="{% url 'indexing-retry' job.id %}" method="post">
+              {% csrf_token %}<button type="submit">Retry</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}

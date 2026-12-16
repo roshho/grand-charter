@@ -9,7 +9,7 @@ from django import forms
 from django.contrib.auth.decorators import login_required
 from django.contrib.postgres.search import SearchHeadline, SearchQuery, SearchVector
 from django.core.paginator import Paginator
-from django.db import DatabaseError, connection, transaction
+from django.db import DatabaseError, OperationalError, connection, transaction
 from django.db.models import F, OuterRef, Q, Subquery, TextField, Value
 from django.db.models.functions import Greatest, Lower, StrIndex, Substr
 from django.http import JsonResponse
@@ -41,7 +41,7 @@ def enqueue(item):
 
 
 @transaction.atomic
-def _claim_job():
+def _claim_job(worker_id):
     now = timezone.now()
     eligible = IndexJob.objects.filter(
         Q(state=IndexJob.State.PENDING) | Q(state=IndexJob.State.LEASED, lease_until__lte=now),
@@ -54,7 +54,8 @@ def _claim_job():
     job.state = IndexJob.State.LEASED
     job.lease_until = now + timedelta(seconds=30)
     job.lease_token = uuid4()
-    job.save(update_fields=["state", "lease_until", "lease_token"])
+    job.lease_worker = worker_id
+    job.save(update_fields=["state", "lease_until", "lease_token", "lease_worker"])
     return job
 
 
@@ -73,22 +74,34 @@ def _extract_document(item, document_format):
     return result.stdout.decode("utf-8")
 
 
-def index_one():
-    job = _claim_job()
+def index_one(worker_id=None):
+    job = _claim_job(worker_id)
     if job is None:
         return False
     current = Item.objects.filter(pk=job.item_id, revision=job.revision).first()
     if current is None:
         return True
     owned = IndexJob.objects.filter(pk=job.pk, lease_token=job.lease_token, revision=F("item__revision"))
-    finished = {"lease_token": None, "lease_until": None}
+    released = {"lease_token": None, "lease_until": None, "lease_worker": None}
     try:
         document = _extract_document(current, job.document_format)
         vector = SearchVector(Value(document), config="simple") if connection.vendor == "postgresql" else None
         with transaction.atomic():
-            owned.update(state=IndexJob.State.READY, document=document, vector=vector, **finished)
-    except (OSError, subprocess.SubprocessError, ValueError, DatabaseError):
-        owned.update(state=IndexJob.State.FAILED, **finished)
+            owned.update(state=IndexJob.State.READY, document=document, vector=vector,
+                         finished_at=timezone.now(), failure_reason="", **released)
+        return True
+    except OperationalError:
+        # The job can be reclaimed when its lease expires after a database disconnect.
+        raise
+    except subprocess.TimeoutExpired:
+        reason = "Text extraction timed out."
+    except (subprocess.SubprocessError, ValueError):
+        reason = "The document text could not be extracted."
+    except OSError:
+        reason = "The file could not be read."
+    except DatabaseError:
+        reason = "The document text could not be saved to the search index."
+    owned.update(state=IndexJob.State.FAILED, finished_at=timezone.now(), failure_reason=reason, **released)
     return True
 
 

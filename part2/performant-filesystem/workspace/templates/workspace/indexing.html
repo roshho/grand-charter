@@ -1,0 +1,25 @@
+{% extends "workspace/base.html" %}
+{% load static %}
+{% block title %}Indexing{% endblock %}
+{% block content %}
+<h1>Indexing</h1>
+<form method="post" action="{% url 'indexing-capacity' %}" class="toolbar">
+  {% csrf_token %}
+  <label for="indexing-capacity">Worker capacity</label>
+  <select name="workers" id="indexing-capacity">
+    <option value="auto"{% if not status.requested_workers %} selected{% endif %}>Automatic scaling</option>
+    {% for count in capacity_choices %}
+    <option value="{{ count }}"{% if status.requested_workers == count %} selected{% endif %}>{{ count }} fixed worker{{ count|pluralize }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit">Apply capacity</button>
+</form>
+<p class="meta">Automatic mode adds workers when files are waiting and drains extras once the queue is idle.</p>
+<p id="indexing-refresh-error" role="status" hidden></p>
+<div id="indexing-live" data-status-url="{% url 'indexing-dashboard' %}?status=1">
+  {% include "workspace/indexing_status.html" %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{% static 'workspace/indexing.js' %}" defer></script>
+{% endblock %}

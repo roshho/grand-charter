@@ -39,6 +39,20 @@ Each web worker caches small file bytes after a second recent access. Authorizat
 
 Set `FILESYSTEM_FILE_CACHE_BYTES` to change the default **32 MiB per process** and `FILESYSTEM_FILE_CACHE_MAX_FILE_BYTES` to change the default **512 KiB per file**. Set the total to zero to disable the cache. Budget memory per web process. Larger files stream from storage. Each replica warms independently, so measure storage reads and cache effectiveness on the deployed backing store.
 
+## Adjust indexing capacity
+
+Sign in as an administrator and open **Indexing**. The live page shows queue depth, the oldest waiting job, p95 time from queue entry to searchable for the last 50 completed revisions, and the worker processes. Retry a failed job from this page after addressing its reported cause. The retry applies to the current revision.
+
+Choose **Automatic scaling** or a fixed count and apply it. The setting takes effect on the supervisor's next poll. A departing worker finishes its current job. The Compose indexer service hosts one supervisor, which grows and shrinks its child processes inside the running container.
+
+| Environment variable | Default | Purpose |
+| --- | ---: | --- |
+| `INDEXER_MIN_WORKERS` | 1 | Warm capacity when there is no backlog |
+| `INDEXER_MAX_WORKERS` | 4 | Upper bound on worker processes |
+| `INDEXER_IDLE_SECONDS` | 15 | How long the queue must stay idle before automatic scale-down |
+
+Set these bounds before starting the Compose indexer. An independently run workspace configured with PostgreSQL can start the same supervisor with `python manage.py run_indexers`. For the SQLite quick start, use `python manage.py index_files`.
+
 ## Back up and verify a restore
 
 Run these commands from this directory. Stop the app, editor, and indexer so the PostgreSQL dump and the file volume represent the same point in time. The archive includes uploaded bytes and the application signing key. Keep both backup files together in a private location.

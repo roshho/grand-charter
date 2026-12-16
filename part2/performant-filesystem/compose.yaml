@@ -1,6 +1,6 @@
 x-app: &app
   build: .
-  environment:
+  environment: &app-environment
     POSTGRES_HOST: db
     POSTGRES_DB: filesystem
     POSTGRES_USER: filesystem
@@ -49,10 +49,17 @@ services:
       retries: 30
   indexer:
     <<: *app
+    environment:
+      <<: *app-environment
+      INDEXER_MIN_WORKERS: ${INDEXER_MIN_WORKERS:-1}
+      INDEXER_MAX_WORKERS: ${INDEXER_MAX_WORKERS:-4}
+      INDEXER_IDLE_SECONDS: ${INDEXER_IDLE_SECONDS:-15}
     depends_on:
       web:
         condition: service_healthy
-    command: ["python", "manage.py", "index_files"]
+    command: ["python", "manage.py", "run_indexers"]
+    stop_grace_period: 40s
+    restart: on-failure:3
   collabora:
     image: collabora/code:26.04.6.2.1
     ports:
