@@ -181,6 +181,13 @@ class GuestTests(SharingTestCase):
         self.assertEqual(guest.get(f"{url}items/{excluded.pk}/").status_code, 404)
         self.assertEqual(guest.get(f"{url}files/{hidden_id}/download/").status_code, 404)
         self.assertEqual(guest.get(f"{url}files/{public_id}/preview/").status_code, 200)
+        self.assertNotContains(guest.get(url, {"q": "private.txt"}), "Never share this")
+        self.assertContains(guest.get(url, {"q": "private.txt"}), "No matching shared files or folders.")
+        self.assertContains(guest.get(url, {"q": "new-letter"}), f"focus={public_id}#selected-file")
+        preview = guest.get(f"{url}items/{public_id}/", {"embedded": "1"})
+        self.assertContains(preview, "A new letter")
+        self.assertEqual(preview.headers["X-Frame-Options"], "SAMEORIGIN")
+        self.assertEqual(preview.headers["Referrer-Policy"], "no-referrer")
         archive = guest.get(f"{url}downloads/zip/", {"id": [folder.pk, hidden_id]})
         self.assertEqual(archive.status_code, 200)
         with ZipFile(BytesIO(b"".join(archive.streaming_content))) as contents:

@@ -118,6 +118,7 @@ async function saveResponse(handle, response, {archive = false, size = null} = {
 function bindDownloader(control) {
   const button = control.querySelector("[data-download-selected]");
   const status = control.querySelector("[data-download-status]");
+  const selectAll = control.querySelector("[data-select-all]");
   const initialLabel = button.textContent;
   const completed = new Set();
   let selection = {ids: [], plan: null};
@@ -128,8 +129,12 @@ function bindDownloader(control) {
   }
 
   async function updateSelection() {
-    const ids = [...control.querySelectorAll('input[name="download-item"]:checked')]
-      .map(input => input.value);
+    const inputs = [...control.querySelectorAll('input[name="download-item"]')];
+    const ids = inputs.filter(input => input.checked).map(input => input.value);
+    if (selectAll) {
+      selectAll.checked = inputs.length > 0 && ids.length === inputs.length;
+      selectAll.indeterminate = ids.length > 0 && !selectAll.checked;
+    }
     const pending = {ids, plan: null};
     selection = pending;
     completed.clear();
@@ -148,8 +153,12 @@ function bindDownloader(control) {
   }
 
   control.addEventListener("change", event => {
-    if (event.target.matches('input[name="download-item"]')) updateSelection();
+    if (selectAll && event.target === selectAll) {
+      for (const input of control.querySelectorAll('input[name="download-item"]')) input.checked = selectAll.checked;
+      updateSelection();
+    } else if (event.target.matches('input[name="download-item"]')) updateSelection();
   });
+  control.addEventListener("workspace-items-changed", updateSelection);
   button.addEventListener("click", async () => {
     const current = selection;
     const plan = current.plan;

@@ -1,7 +1,9 @@
 const categories = ['schemas', 'relations', 'types', 'sequences', 'routines', 'extensions'];
 
 function canonical(value) {
-  return JSON.stringify(value, (_key, nested) => {
+  return JSON.stringify(value, (key, nested) => {
+    // This display metadata was added to format 1. The target constraint and index are compared on their own relations.
+    if (key === 'referencedKey') return undefined;
     if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
       return Object.fromEntries(Object.entries(nested).sort(([a], [b]) => a.localeCompare(b)));
     }

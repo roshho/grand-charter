@@ -2,6 +2,8 @@ import re
 from hashlib import sha256
 
 from django.http import Http404
+from django.db import connection
+from django.db.models.expressions import RawSQL
 from django.shortcuts import get_object_or_404
 
 from .models import Item
@@ -66,3 +68,16 @@ class GuestScope:
 
     def children(self, queryset):
         return queryset.exclude(pk__in=self.excluded)
+
+    def descendants(self, folder):
+        folder_id = Item._meta.pk.get_db_prep_value(folder.pk, connection)
+        exclusions, params = self.link.exclusions.order_by().values("item_id").query.sql_with_params()
+        return Item.objects.filter(pk__in=RawSQL(f"""
+            WITH RECURSIVE tree(id) AS (
+                SELECT id FROM workspace_item WHERE id = %s
+                UNION ALL
+                SELECT i.id FROM workspace_item i JOIN tree ON i.parent_id = tree.id
+                WHERE i.id NOT IN ({exclusions})
+            )
+            SELECT id FROM tree WHERE id <> %s
+        """, (folder_id, *params, folder_id)))

@@ -11,15 +11,15 @@
   <header class="masthead">
     <div class="masthead-inner">
       <span class="brand-mark" aria-hidden="true"></span>
-      <span class="brand">Schema Explorer</span>
+      <span class="brand">Grand Charter</span>
       <span class="platform">PostgreSQL</span>
     </div>
   </header>
   <main>
     <section class="connection-card" aria-labelledby="connection-title">
       <div class="connection-copy">
-        <h1 id="connection-title">Connect to PostgreSQL</h1>
-        <p>Enter a PostgreSQL URL to inspect the schema and sample JSON shapes.</p>
+        <h1 id="connection-title">Schema Explorer</h1>
+        <p>Connect to PostgreSQL to browse tables, trace relationships, and review your schema.</p>
       </div>
       <form id="connection-form" method="post" autocomplete="off">
         <label for="connection">Connection URL</label>
@@ -57,6 +57,7 @@
           <button type="button" data-tab="objects" aria-pressed="false">Types &amp; objects</button>
           <button type="button" data-tab="interfaces" aria-pressed="false">Interfaces</button>
           <button type="button" data-tab="review" aria-pressed="false">Schema review</button>
+          <button type="button" data-tab="ai" aria-pressed="false">AI guide</button>
           <button type="button" data-tab="query" aria-pressed="false">Text to SQL</button>
           <button type="button" data-tab="compare" aria-pressed="false">Compare</button>
         </nav>
@@ -66,8 +67,15 @@
 
       <section id="relations-panel" class="panel relation-layout" aria-label="Relations">
         <aside class="relation-sidebar">
-          <label for="relation-search">Find a relation</label>
+          <label for="relation-search">Find a table or view</label>
           <input id="relation-search" type="search" placeholder="Search names or columns">
+          <label for="relation-kind" class="sr-only">Relation type</label>
+          <select id="relation-kind">
+            <option value="">Tables and views</option>
+            <option value="tables">Tables</option>
+            <option value="views">Views</option>
+            <option value="other">Other relations</option>
+          </select>
           <div id="relation-list" class="relation-list"></div>
           <nav id="relation-pagination" aria-label="Relation pages" hidden>
             <button id="relation-previous" type="button">Previous</button>
@@ -77,7 +85,18 @@
         </aside>
         <div id="relation-detail" class="panel-content"></div>
       </section>
-      <section id="relationships-panel" class="panel panel-content" hidden></section>
+      <section id="relationships-panel" class="panel panel-content" aria-labelledby="foreign-key-title" hidden>
+        <h3 id="foreign-key-title">Foreign keys</h3>
+        <p class="muted">Trace which columns reference a primary key, unique constraint, or unique index.</p>
+        <label for="foreign-key-search">Find a foreign key</label>
+        <input id="foreign-key-search" type="search" placeholder="Search tables, columns, or constraint names">
+        <div id="foreign-key-results"></div>
+        <nav id="foreign-key-pagination" aria-label="Foreign key pages" hidden>
+          <button id="foreign-key-previous" type="button">Previous</button>
+          <span id="foreign-key-page" role="status"></span>
+          <button id="foreign-key-next" type="button">Next</button>
+        </nav>
+      </section>
       <section id="graph-panel" class="panel panel-content" aria-labelledby="graph-title" hidden>
         <h3 id="graph-title">Relationship graph</h3>
         <div class="graph-controls">
@@ -110,8 +129,19 @@
       <section id="interfaces-panel" class="panel panel-content" hidden></section>
       <section id="review-panel" class="panel panel-content" aria-labelledby="review-title" hidden>
         <h3 id="review-title">Schema review</h3>
-        <p class="muted">Review catalog findings before planning a migration. The JSON snapshot includes this report.</p>
+        <p class="muted">Inspect the affected objects and record a decision for each finding.</p>
         <div id="review-findings" class="detail-section"></div>
+      </section>
+      <section id="ai-panel" class="panel panel-content" aria-labelledby="ai-title" hidden>
+        <h3 id="ai-title">AI schema guide</h3>
+        <p class="muted">Get a plain-language explanation of what your schema appears to store and how its tables fit together. The AI gateway receives catalog metadata only.</p>
+        <form id="ai-form">
+          <label for="ai-scope">What would you like to understand?</label>
+          <select id="ai-scope"></select>
+          <button class="primary" id="ai-generate" type="submit">Explain</button>
+        </form>
+        <p id="ai-status" class="status" role="status" hidden></p>
+        <div id="ai-output"></div>
       </section>
       <section id="query-panel" class="panel panel-content" aria-labelledby="query-title" hidden>
         <h3 id="query-title">Text to SQL</h3>

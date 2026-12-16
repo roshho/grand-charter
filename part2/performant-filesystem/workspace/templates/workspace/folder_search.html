@@ -1,0 +1,38 @@
+<form class="folder-search panel" method="get" action="{% url 'workspace' %}" role="search">
+  {% if shared %}<input type="hidden" name="shared" value="1">
+  {% elif folder.parent_id %}<input type="hidden" name="folder" value="{{ folder.id }}">{% endif %}
+  <input type="hidden" name="search" value="1">
+  <div class="search-bar">
+    <label class="sr-only" for="workspace-q">Search files and folders</label>
+    <input id="workspace-q" type="search" name="q" value="{{ search_form.q.value|default_if_none:'' }}" maxlength="256" placeholder="Search folders, files, and document text">
+    {% if folder.parent_id %}
+    <label class="sr-only" for="search-scope">Search in</label>
+    <select id="search-scope" name="search_scope">
+      <option value="folder">This folder</option>
+      <option value="all"{% if request.GET.search_scope == 'all' %} selected{% endif %}>All files</option>
+    </select>
+    {% endif %}
+    <button class="primary" type="submit">Search</button>
+    {% if search_form %}
+      <a class="button" href="{% url 'workspace' %}{% if shared %}?shared=1{% elif folder.parent_id %}?folder={{ folder.id }}{% endif %}">Clear</a>
+    {% endif %}
+  </div>
+  {{ search_form.q.errors }}
+  {{ search_form.folder.errors }}
+  <details class="search-filters"{% if request.GET.mode or request.GET.type or request.GET.min_size or request.GET.max_size %} open{% endif %}>
+    <summary>Search filters</summary>
+    <div class="toolbar">
+      <label>Match
+        <select name="mode">
+          <option value="">Name and document text</option>
+          <option value="name"{% if search_form.mode.value == 'name' %} selected{% endif %}>Start of name</option>
+          <option value="name_contains"{% if search_form.mode.value == 'name_contains' %} selected{% endif %}>Anywhere in name</option>
+        </select>
+        {{ search_form.mode.errors }}
+      </label>
+      <label>File type <input name="type" maxlength="120" placeholder="e.g. pdf" value="{{ search_form.type.value|default_if_none:'' }}">{{ search_form.type.errors }}</label>
+      <label>Minimum bytes <input name="min_size" type="number" min="0" value="{{ search_form.min_size.value|default_if_none:'' }}">{{ search_form.min_size.errors }}</label>
+      <label>Maximum bytes <input name="max_size" type="number" min="0" value="{{ search_form.max_size.value|default_if_none:'' }}">{{ search_form.max_size.errors }}</label>
+    </div>
+  </details>
+</form>

@@ -1,5 +1,5 @@
 import { byId as $, count, element, table } from './dom.js';
-import { relationKey } from './relationship-graph.js';
+import { action, foreignKeyCards, relationKey } from './foreign-keys.js';
 
 const qualified = (schema, name) => `${schema}.${name}`;
 
@@ -22,13 +22,17 @@ function withinSchema(objects, schema) {
   return schema ? objects.filter(object => object.schema === schema) : objects;
 }
 
-const RELATIONS_PER_PAGE = 100;
+const RELATIONS_PER_PAGE = 12;
+const relationType = relation => relation.kind.includes('view') ? 'views'
+  : relation.kind.includes('table') ? 'tables' : 'other';
 
-export function renderRelations(snapshot, schema, selected, requestedPage) {
+export function renderRelations(snapshot, schema, selected, requestedPage, context) {
   const needle = $('relation-search').value.trim().toLowerCase();
+  const kind = $('relation-kind').value;
   const visible = withinSchema(snapshot.relations, schema).filter(relation =>
-    qualified(relation.schema, relation.name).toLowerCase().includes(needle) ||
-    relation.columns.some(column => column.name.toLowerCase().includes(needle)));
+    (!kind || kind === relationType(relation)) &&
+    (qualified(relation.schema, relation.name).toLowerCase().includes(needle) ||
+    relation.columns.some(column => column.name.toLowerCase().includes(needle))));
   const list = $('relation-list');
   list.replaceChildren();
   const index = visible.findIndex(item => relationKey(item) === selected);
@@ -45,55 +49,88 @@ export function renderRelations(snapshot, schema, selected, requestedPage) {
     control.append(element('strong', item.name), element('span', `${item.schema} · ${item.kind}`));
     list.append(control);
   }
-  $('relation-pagination').hidden = last === 0;
+  $('relation-pagination').hidden = !visible.length;
   $('relation-page').textContent = `${start + 1}–${start + entries.length} of ${visible.length}`;
   $('relation-previous').disabled = page === 0;
   $('relation-next').disabled = page === last;
   list.scrollTop = 0;
-  renderRelation(relation);
+  renderRelation(relation, context);
   return { selected: relation ? relationKey(relation) : null, page };
 }
 
-export function renderRelation(relation) {
+export function renderRelation(relation, context) {
   const detail = $('relation-detail');
   detail.replaceChildren();
   if (!relation) {
     detail.append(element('p', 'No matching tables or views.', 'muted'));
     return;
   }
-  detail.append(element('p', `${relation.schema} · ${relation.kind}`, 'object-kind'), element('h3', relation.name));
-  if (relation.comment) detail.append(element('p', relation.comment, 'muted'));
-  section(detail, `Columns (${relation.columns.length})`, table(['Name', 'Type', 'Nullable', 'Default or expression'],
-    relation.columns.map(column => [element('code', column.name), element('code', column.type),
-      column.nullable ? 'Yes' : 'No', element('code', column.default ?? (column.identity ? 'identity' : ''))])));
-  if (relation.viewDefinition) section(detail, 'View definition', element('pre', relation.viewDefinition));
-  if (relation.partitionKey || relation.partitionBound) {
-    section(detail, 'Partitioning', element('pre', [relation.partitionKey, relation.partitionBound].filter(Boolean).join('\n')));
+  const id = relationKey(relation);
+  const heading = element('div', null, 'relation-heading');
+  const title = element('div');
+  const name = element('h3', relation.name);
+  name.tabIndex = -1;
+  title.append(element('p', `${relation.schema} · ${relation.kind}`, 'object-kind'), name);
+  heading.append(title, action('Explain with AI', () => context.explain(relation)));
+  detail.append(heading);
+  if (relation.comment) detail.append(element('p', relation.comment));
+  const explanation = context.interpretation(relation);
+  if (explanation) detail.append(element('p', explanation, 'callout'));
+  const keys = context.catalog.byRelation.get(id) ?? [];
+  const primary = relation.constraints.find(key => key.type === 'primary key');
+  const foreignColumns = new Set(keys.filter(edge => edge.from === relation).flatMap(edge => edge.key.columns));
+  const summary = element('dl', null, 'relation-summary');
+  for (const [label, value] of [
+    ['Columns', relation.columns.length], ['Primary key', primary?.columns.join(', ') || 'None declared'],
+    ['Foreign keys', keys.filter(edge => edge.from === relation).length],
+    ['Referenced by', keys.filter(edge => relationKey(edge.to) === id).length]
+  ]) {
+    const item = element('div');
+    item.append(element('dt', label), element('dd', value));
+    summary.append(item);
   }
-  if (relation.parents.length) section(detail, 'Parent relations', element('p', relation.parents
+  detail.append(summary);
+  const relationships = element('section', null, 'detail-section');
+  const joinPanel = element('div', null, 'inline-joins');
+  const relationshipHeading = element('div', null, 'relation-heading');
+  relationshipHeading.append(element('h4', 'Relationships'), action('View graph', context.openGraph, 'link-button'));
+  relationships.append(relationshipHeading,
+    keys.length ? foreignKeyCards(keys, context.openRelation, context.catalog.relations)
+      : element('p', 'No declared foreign keys connect this relation.', 'muted'), joinPanel);
+  detail.append(relationships);
+  context.showJoins(relation, joinPanel);
+  section(detail, 'Columns', table(['Name', 'Type', 'Key', 'Required', 'Default or expression'],
+    relation.columns.map(column => [element('code', column.name), element('code', column.type),
+      [primary?.columns.includes(column.name) && 'PK', foreignColumns.has(column.name) && 'FK'].filter(Boolean).join(', '),
+      column.nullable ? 'No' : 'Yes', element('code', column.default ?? (column.identity ? 'identity' : ''))])));
+
+  const technical = element('div');
+  if (relation.viewDefinition) section(technical, 'View definition', element('pre', relation.viewDefinition));
+  if (relation.partitionKey || relation.partitionBound) {
+    section(technical, 'Partitioning', element('pre', [relation.partitionKey, relation.partitionBound].filter(Boolean).join('\n')));
+  }
+  if (relation.parents.length) section(technical, 'Parent relations', element('p', relation.parents
     .map(parent => qualified(parent.schema, parent.name)).join(', ')));
-  if (relation.constraints.length) section(detail, 'Constraints', table(['Name', 'Definition'],
+  if (relation.constraints.length) section(technical, 'Constraints', table(['Name', 'Definition'],
     relation.constraints.map(item => [item.name, element('code', item.definition)])));
-  if (relation.indexes.length) section(detail, 'Indexes', table(['Name', 'Method', 'Definition'],
-    relation.indexes.map(item => [item.name, item.method, element('code', item.definition)])));
-  if (relation.triggers.length) section(detail, 'Triggers', ...relation.triggers.map(item =>
+  if (relation.indexes.length) {
+    const indexes = table(['Name', 'Method', 'Definition'],
+      relation.indexes.map(item => [item.name, item.method, element('code', item.definition)]));
+    indexes.querySelectorAll('tbody tr').forEach((row, index) => {
+      row.dataset.index = relation.indexes[index].name;
+    });
+    section(technical, 'Indexes', indexes);
+  }
+  if (relation.triggers.length) section(technical, 'Triggers', ...relation.triggers.map(item =>
     entry(item.name, '', element('pre', item.definition))));
-  if (relation.rowSecurity || relation.policies.length) section(detail, 'Row security',
+  if (relation.rowSecurity || relation.policies.length) section(technical, 'Row security',
     element('p', relation.rowSecurity ? 'Enabled' : 'Disabled', 'muted'), ...relation.policies.map(item =>
       entry(item.name, `${item.command} · ${item.roles.join(', ')}`, element('pre', JSON.stringify(item, null, 2)))));
-}
-
-export function renderRelationships(snapshot, schema) {
-  const panel = $('relationships-panel');
-  const rows = withinSchema(snapshot.relations, schema).flatMap(relation => relation.constraints
-    .filter(item => item.references).map(item => {
-      const target = item.references;
-      return [item.name, element('code', `${qualified(relation.schema, relation.name)} (${item.columns.join(', ')})`),
-        element('code', `${qualified(target.schema, target.table)} (${target.columns.join(', ')})`),
-        item.validated ? 'Validated' : 'Not validated'];
-    }));
-  panel.replaceChildren(element('h3', `Foreign keys (${rows.length})`), rows.length
-    ? table(['Constraint', 'From', 'References', 'Validation'], rows) : element('p', 'No foreign keys in this selection.', 'muted'));
+  if (technical.children.length) {
+    const more = entry('Database definitions', '', technical);
+    more.id = 'relation-definitions';
+    detail.append(more);
+  }
 }
 
 export function renderObjects(snapshot, schema) {
@@ -107,7 +144,9 @@ export function renderObjects(snapshot, schema) {
       const title = qualified(object.schema, object.name);
       const subtitle = object.labels ? `enum · ${object.labels.join(', ')}` : object.kind ?? object.version ?? object.type;
       const contents = object.definition ?? JSON.stringify(object, null, 2);
-      return entry(title, subtitle, element('pre', contents));
+      const node = entry(title, subtitle, element('pre', contents));
+      node.dataset.object = relationKey(object);
+      return node;
     }));
   }
   if (panel.children.length === 1) panel.append(element('p', 'No additional objects in this selection.', 'muted'));
@@ -138,7 +177,30 @@ export function renderInterfaces(snapshot, schema) {
     [qualified(item.schema, item.column ? `${item.table}.${item.column}` : item.table), item.status])));
 }
 
-export function renderReview(snapshot, schema) {
+const quote = name => `"${name.replaceAll('"', '""')}"`;
+const indexName = object => `${quote(object.schema)}.${quote(object.name)}`;
+export const findingKey = finding => JSON.stringify([finding.code, finding.objects, finding.evidence]);
+
+function indexDraft(finding) {
+  if (finding.code === 'invalid-index') {
+    return entry('View repair SQL', '', element('pre', `REINDEX INDEX CONCURRENTLY ${indexName(finding.objects[0])};`));
+  }
+  if (finding.code !== 'matching-indexes') return null;
+  const keep = element('select');
+  keep.append(...finding.objects.map((object, index) => new Option(object.name, index)));
+  const label = element('label', 'Index to keep');
+  label.append(keep);
+  const sql = element('pre');
+  const showDraft = () => {
+    sql.textContent = finding.objects.filter((_, index) => index !== Number(keep.value))
+      .map(object => `DROP INDEX CONCURRENTLY ${indexName(object)};`).join('\n');
+  };
+  keep.addEventListener('change', showDraft);
+  showDraft();
+  return entry('View cleanup SQL', 'Draft for migration review', label, sql);
+}
+
+export function renderReview(snapshot, schema, { decisions, saveDecision, inspectObject }) {
   const panel = $('review-findings');
   const findings = (snapshot.cleanupReview ?? []).filter(finding =>
     !schema || finding.objects.some(object => object.schema === schema));
@@ -148,9 +210,26 @@ export function renderReview(snapshot, schema) {
     return;
   }
   for (const finding of findings) {
-    const names = finding.objects.map(object => qualified(object.schema, object.name)).join(', ');
-    panel.append(entry(finding.title, names,
-      element('pre', finding.evidence.join('\n')),
-      element('p', finding.action)));
+    const id = findingKey(finding);
+    const decision = element('select');
+    decision.append(new Option('Needs review', ''), new Option('Plan a fix', 'planned'), new Option('Dismiss', 'dismissed'));
+    decision.value = decisions[id] ?? '';
+    const decisionLabel = element('label', 'Decision');
+    decisionLabel.append(decision);
+    const status = element('p', null, 'status');
+    status.setAttribute('role', 'status');
+    decision.addEventListener('change', () => {
+      status.textContent = saveDecision(id, decision.value) ? 'Decision saved.' : 'Decision saved for this session.';
+    });
+    const objects = element('div', null, 'actions');
+    for (const object of finding.objects) {
+      objects.append(action(`Inspect ${qualified(object.schema, object.name)}`, () => inspectObject(object)));
+    }
+    const draft = indexDraft(finding);
+    const card = element('article', null, 'review-card');
+    card.append(element('h4', finding.title), element('p', finding.action), objects,
+      entry('Evidence', '', element('pre', finding.evidence.join('\n'))), decisionLabel, status);
+    if (draft) card.append(draft);
+    panel.append(card);
   }
 }

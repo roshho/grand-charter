@@ -54,10 +54,14 @@ test('the explorer serves the frontend and reads a real PostgreSQL fixture', { t
   const html = await page.text();
   assert.match(html, /Analyze schema/);
   assert.match(html, /Schema review/);
+  assert.match(html, /AI schema guide/);
   assert.deepEqual(await (await fetch(`${origin}/api/status`)).json(), { textToSql: false });
   const generate = await post('generate', { question: 'Count accounts.', metadata: { relations: ['public.accounts'] } });
   assert.equal(generate.status, 400);
   assert.match((await generate.json()).error, /Set AI_GATEWAY_API_KEY/);
+  const explain = await post('explain', { metadata: { relations: [{ id: 0, name: 'projects' }] } });
+  assert.equal(explain.status, 400);
+  assert.match((await explain.json()).error, /Set AI_GATEWAY_API_KEY/);
   for (const path of ['/app.js', '/query-context.js', '/snapshot-diff.js', '/snapshot-history.js', '/join-reviews.js',
     '/relationship-profile.js', '/style.css']) {
     assert.equal((await fetch(origin + path)).status, 200, path);
@@ -73,6 +77,7 @@ test('the explorer serves the frontend and reads a real PostgreSQL fixture', { t
   const foreignKey = projects.constraints.find(constraint => constraint.type === 'foreign key');
   assert.deepEqual(foreignKey.columns, ['organization_id']);
   assert.deepEqual(foreignKey.references, { schema: 'catalog_fixture', table: 'organizations', columns: ['id'] });
+  assert.deepEqual(foreignKey.referencedKey, { name: 'organizations_pkey', type: 'primary key' });
 
   const standalone = snapshot.relations.find(relation => relation.schema === 'isolated_fixture' && relation.name === 'notes');
   assert.equal(standalone?.kind, 'table');
@@ -89,6 +94,7 @@ test('the explorer serves the frontend and reads a real PostgreSQL fixture', { t
   assert.deepEqual(compositeKey.references, {
     schema: 'catalog_fixture', table: 'work_items', columns: ['organization_id', 'item_number']
   });
+  assert.deepEqual(compositeKey.referencedKey, { name: 'work_items_pkey', type: 'primary key' });
   const teamKeys = snapshot.relations.find(relation => relation.schema === 'catalog_fixture' && relation.name === 'teams')
     .constraints.filter(constraint => constraint.type === 'foreign key');
   assert.deepEqual(teamKeys.map(({ name, validated, references }) => [name, validated, references.table]), [

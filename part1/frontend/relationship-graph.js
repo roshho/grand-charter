@@ -1,7 +1,8 @@
 import { element, table } from './dom.js';
 import { showRelationshipProfile } from './relationship-profile.js';
+import { describeValidation, foreignKeys, relationKey } from './foreign-keys.js';
 
-export const relationKey = relation => JSON.stringify([relation.schema, relation.name]);
+export { relationKey };
 const qualified = relation => `${relation.schema}.${relation.name}`;
 const keyLabel = (relation, columns) => `${qualified(relation)} (${columns.join(', ')})`;
 const nodeWidth = 200;
@@ -40,12 +41,12 @@ function edgePath(from, to, offset) {
 }
 
 function declaredEdges(relations) {
-  return relations.flatMap(from => from.constraints.filter(constraint => constraint.references).map(constraint => ({
-    id: JSON.stringify([from.schema, from.name, constraint.name]),
-    from, to: { schema: constraint.references.schema, name: constraint.references.table },
-    name: constraint.name, columns: constraint.columns, references: constraint.references.columns,
-    status: constraint.validated ? 'Declared · Validated' : 'Declared · Not validated'
-  })));
+  return foreignKeys(relations).map(({ from, to, key, columns, keyName, keyType }) => ({
+    id: JSON.stringify([from.schema, from.name, key.name]),
+    from, to, key, keyName, keyType,
+    name: key.name, columns: key.columns, references: columns,
+    status: key.validated ? 'Declared · Validated' : 'Declared · Not validated'
+  }));
 }
 
 const evidenceStatuses = {
@@ -139,6 +140,7 @@ export function createRelationshipGraph(panel, { onFocus, onSuggest, onProfile, 
   let selectedEdge = null;
   let overview = false;
   let pending = null;
+  let inline = null;
   const reports = new Map();
   const reviews = new Map();
   const profiles = new Map();
@@ -261,11 +263,13 @@ export function createRelationshipGraph(panel, { onFocus, onSuggest, onProfile, 
     details.hidden = !selectedEdge;
     details.replaceChildren();
     if (!selectedEdge) return;
-    const { from, to, name, columns, references, status, evidence } = selectedEdge;
+    const { from, to, name, columns, references, status, evidence, key, keyName, keyType } = selectedEdge;
     details.append(
       element('h4', name), element('p', `${qualified(from)} → ${qualified(to)} · ${status}`),
       table(['Source column', 'Referenced column'], columns.map((column, index) => [column, references[index]]))
     );
+    if (keyName) details.append(element('p', `${keyType} · ${keyName}`));
+    if (key) details.append(element('p', describeValidation(key), 'muted'));
     if (evidence) details.append(element('p', evidenceText(evidence)));
   }
 
@@ -285,28 +289,33 @@ export function createRelationshipGraph(panel, { onFocus, onSuggest, onProfile, 
 
   function renderSuggestions() {
     const focused = relations.get(focusId);
-    suggestButton.hidden = overview || !['table', 'partitioned table'].includes(focused?.kind);
-    suggestButton.disabled = pending !== null;
+    const button = inline?.button ?? suggestButton;
+    const results = inline?.results ?? suggestions;
+    const hidden = (!inline && overview) || !['table', 'partitioned table'].includes(focused?.kind);
+    button.hidden = hidden;
+    button.disabled = pending !== null;
     const key = reportKey();
     const report = reports.get(key);
     const checking = pending === key;
-    suggestions.hidden = overview || (!report && !checking);
-    suggestions.replaceChildren();
-    if (suggestions.hidden) return;
-    suggestions.append(element('h4', 'Join suggestions'));
-    if (checking) suggestions.append(element('p', 'Checking join candidates…', 'muted'));
+    const saved = [...reviews.values()].filter(result => relationKey(result.source) === focusId);
+    const candidates = new Map(saved.map(result => [suggestionKey(result), result]));
+    for (const result of report?.suggestions ?? []) candidates.set(suggestionKey(result), result);
+    results.hidden = hidden || (!report && !checking && !saved.length);
+    results.replaceChildren();
+    if (results.hidden) return;
+    results.append(element('h4', 'Join suggestions'));
+    if (checking) results.append(element('p', 'Checking join candidates…', 'muted'));
     else if (report?.error) {
       const message = report.suggestions ? `Recheck failed. Showing the previous evidence. ${report.error}` : report.error;
-      suggestions.append(element('p', message, 'error'));
+      results.append(element('p', message, 'error'));
     }
-    if (!report?.suggestions) return;
-    if (!report.suggestions.length) suggestions.append(element('p', 'No eligible join candidates in this scope.', 'muted'));
-    else suggestions.append(table(['Source column', 'Candidate key', 'Evidence', 'Review'], report.suggestions.map((result, index) => {
+    if (!candidates.size && report?.suggestions) results.append(element('p', 'No eligible join candidates in this scope.', 'muted'));
+    if (candidates.size) results.append(table(['Source column', 'Candidate key', 'Evidence', 'Review'], [...candidates.values()].map((result, index) => {
       const target = element('span', keyLabel(result.target, [result.target.column]));
-      target.id = `join-candidate-${index}`;
+      target.id = `${inline ? 'relation' : 'graph'}-join-candidate-${index}`;
       return [result.source.column, target, evidenceText(result), reviewControls(result, target.id)];
     })));
-    if (report.limited) suggestions.append(element('p', 'The check is limited to ten candidates. Additional candidates may exist.', 'muted'));
+    if (report?.limited) results.append(element('p', 'Showing up to ten checked candidates.', 'muted'));
   }
 
   function reviewControls(result, descriptionId) {
@@ -325,7 +334,7 @@ export function createRelationshipGraph(panel, { onFocus, onSuggest, onProfile, 
         reviews.set(key, { ...result, reviewStatus: decision });
         onReview([...reviews.values()]);
         render();
-        [...suggestions.querySelectorAll('button')].find(candidate =>
+        [...(inline?.results ?? suggestions).querySelectorAll('button')].find(candidate =>
           candidate.dataset.suggestion === key && candidate.dataset.decision === decision)?.focus();
       });
       controls.append(button);
@@ -356,6 +365,10 @@ export function createRelationshipGraph(panel, { onFocus, onSuggest, onProfile, 
   }
 
   function render() {
+    if (inline) {
+      renderSuggestions();
+      return;
+    }
     focusButton.setAttribute('aria-pressed', String(!overview));
     overviewButton.setAttribute('aria-pressed', String(overview));
     const focused = relations.get(focusId);
@@ -447,7 +460,7 @@ export function createRelationshipGraph(panel, { onFocus, onSuggest, onProfile, 
   });
 
   return {
-    show(nextSnapshot, nextScope, selected, savedReviews = []) {
+    show(nextSnapshot, nextScope, selected, savedReviews = [], mount = null) {
       if (nextSnapshot !== snapshot) {
         snapshot = nextSnapshot;
         overview = false;
@@ -463,10 +476,20 @@ export function createRelationshipGraph(panel, { onFocus, onSuggest, onProfile, 
       }
       if (scope !== nextScope) search.value = '';
       scope = nextScope;
+      inline = null;
+      if (mount) {
+        const button = element('button', 'Suggest joins');
+        button.type = 'button';
+        button.addEventListener('click', requestSuggestions);
+        const results = element('div', null, 'detail-section');
+        results.setAttribute('aria-live', 'polite');
+        inline = { button, results };
+        mount.append(button, results);
+      }
       const options = visibleRelations();
       focusId = options.some(relation => relationKey(relation) === selected) ? selected :
         options.length ? relationKey(options[0]) : null;
-      populatePicker();
+      if (!inline) populatePicker();
       render();
     },
     review(currentSnapshot) {

@@ -22,6 +22,45 @@ if (folderForm) {
   });
 }
 
+const copyLink = document.querySelector("[data-copy-link]");
+if (copyLink) {
+  const field = document.getElementById("new-guest-url");
+  const status = document.querySelector("[data-copy-status]");
+  copyLink.hidden = false;
+  copyLink.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(field.value);
+      status.textContent = "Link copied.";
+    } catch {
+      field.select();
+      status.textContent = "Link selected. Use your keyboard or browser menu to copy it.";
+    }
+  });
+}
+
+const previewDialog = document.querySelector("[data-preview-dialog]");
+if (previewDialog?.showModal) {
+  const frame = previewDialog.querySelector("[data-preview-frame]");
+  const fullPage = previewDialog.querySelector("[data-full-preview]");
+  let trigger;
+  document.addEventListener("click", event => {
+    const link = event.target.closest("[data-file-preview]");
+    if (!link || event.defaultPrevented || event.button !== 0 ||
+        event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    trigger = link;
+    const url = new URL(link.href);
+    fullPage.href = url.href;
+    url.searchParams.set("embedded", "1");
+    frame.src = url.href;
+    previewDialog.showModal();
+  });
+  previewDialog.addEventListener("close", () => {
+    frame.removeAttribute("src");
+    trigger?.focus();
+  });
+}
+
 for (const form of document.querySelectorAll("[data-permission]")) {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -149,12 +188,8 @@ if (moveItems) {
       const result = await changeItem(row.dataset.moveItem, "move", {folder: target.dataset.moveDestination},
         folderForm.elements.csrfmiddlewaretoken.value);
       if (result?.folder) {
-        const selected = row.querySelector('input[name="download-item"]:checked');
-        if (selected) {
-          selected.checked = false;
-          selected.dispatchEvent(new Event("change", {bubbles: true}));
-        }
         row.remove();
+        moveItems.dispatchEvent(new Event("workspace-items-changed"));
         if (!moveItems.querySelector('input[name="download-item"]')) {
           moveItems.querySelector("[data-empty-folder]").hidden = false;
           moveItems.querySelector(".table-tools").hidden = true;

@@ -4,42 +4,77 @@
 {% block title %}{{ item.name }}{% endblock %}
 
 {% block content %}
-<section>
-  <nav aria-label="Shared folder path">
-    {% for folder in trail %}
-      {% if forloop.last %}
-        <span aria-current="page">{{ folder.name }}</span>
-      {% else %}
-        <a href="{% url 'guest-item' token folder.pk %}">{{ folder.name }}</a>
-        <span aria-hidden="true">/</span>
-      {% endif %}
-    {% endfor %}
-  </nav>
+<nav class="breadcrumbs" aria-label="Shared folder path">
+  {% for folder in trail %}
+    {% if forloop.last %}<span aria-current="page">{{ folder.name }}</span>
+    {% else %}<a href="{% url 'guest-item' token folder.pk %}">{{ folder.name }}</a><span aria-hidden="true">/</span>{% endif %}
+  {% endfor %}
+</nav>
+<header class="folder-heading">
   <h1>{{ item.name }}</h1>
-  {% if items %}
-    <div data-download-picker data-plan-url="{{ download_plan_url }}">
-      <input type="checkbox" hidden checked name="download-item" value="{{ item.pk }}">
-      <button type="button" data-download-selected>Download folder</button>
-      <span data-download-status aria-live="polite"></span>
-    </div>
-    <div data-download-picker data-plan-url="{{ download_plan_url }}">
-      <button type="button" data-download-selected disabled>Download selected</button>
-      <span data-download-status aria-live="polite"></span>
-      <ul>
-        {% for child in items %}
-          <li>
-            <input type="checkbox" aria-label="Select {{ child.name }}" name="download-item" value="{{ child.pk }}">
-            <a href="{% url 'guest-item' token child.pk %}">{{ child.name }}</a>
-          </li>
-        {% endfor %}
-      </ul>
-    </div>
-  {% else %}
-    <p>This folder is empty.</p>
+  {% if has_children %}
+  <div class="toolbar" data-download-picker data-plan-url="{{ download_plan_url }}">
+    <input type="checkbox" hidden checked name="download-item" value="{{ item.pk }}">
+    <button type="button" class="primary" data-download-selected>Download folder</button>
+    <span data-download-status role="status"></span>
+  </div>
   {% endif %}
+</header>
+
+<form class="folder-search panel" method="get" role="search">
+  <div class="search-bar">
+    <label class="sr-only" for="guest-q">Find shared files and folders</label>
+    <input id="guest-q" type="search" name="q" value="{{ query }}" maxlength="256" placeholder="Search this folder and its subfolders by name">
+    <button class="primary" type="submit">Search</button>
+    {% if query %}<a class="button" href="{% url 'guest-item' token item.pk %}">Clear</a>{% endif %}
+  </div>
+</form>
+
+<section class="folder-list" aria-label="Shared files and folders"{% if items %} data-download-picker data-plan-url="{{ download_plan_url }}"{% endif %}>
+  {% if query %}<h2 class="list-heading">Search results</h2>{% endif %}
+  {% if items %}
+  <div class="toolbar table-tools">
+    <button type="button" data-download-selected disabled>Download selected</button>
+    <span data-download-status role="status"></span>
+  </div>
+  {% endif %}
+  <div class="panel table-panel">
+    <table class="file-table">
+      <thead><tr><th scope="col">{% if items %}<input type="checkbox" data-select-all aria-label="Select all items on this page">{% else %}<span class="sr-only">Select</span>{% endif %}</th><th scope="col">Name</th><th scope="col">Size</th><th scope="col" class="file-modified">Modified</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+      <tbody>
+        {% for child in items %}
+        <tr{% if child.pk == focus and not query %} id="selected-file" class="selected-file"{% endif %}>
+          <td><input type="checkbox" aria-label="Select {{ child.name }}" name="download-item" value="{{ child.pk }}"></td>
+          <td>
+            {% if query and child.kind == 'file' %}
+              <a class="file-name" href="{% url 'guest-item' token child.parent_id %}?focus={{ child.pk }}#selected-file"><span class="item-icon file" aria-hidden="true"></span>{{ child.name }}</a>
+            {% else %}
+              <a class="file-name" href="{% url 'guest-item' token child.pk %}"{% if child.kind == 'file' %} data-file-preview{% endif %}><span class="item-icon {{ child.kind }}" aria-hidden="true"></span>{{ child.name }}</a>
+            {% endif %}
+            {% if query and child.parent_id != item.pk %}<span class="file-context">In {{ child.parent.name }}</span>{% endif %}
+          </td>
+          <td>{% if child.kind == 'file' %}{{ child.size|filesizeformat }}{% else %}–{% endif %}</td>
+          <td class="file-modified">{{ child.updated_at|date:"M j, Y" }}</td>
+          <td>{% if child.kind == 'file' %}<a href="{% url 'guest-file-download' token child.pk %}" aria-label="Download {{ child.name }}">Download</a>{% else %}<a href="{% url 'guest-item' token child.pk %}" aria-label="Open {{ child.name }}">Open</a>{% endif %}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5" class="empty">{% if query %}No matching shared files or folders.{% else %}This folder is empty.{% endif %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </section>
+{% if page.previous or page.next or request.GET.cursor %}
+<nav class="toolbar pagination" aria-label="Shared folder pages">
+  {% if page.previous %}<a class="button" href="{% querystring cursor=page.previous focus=None %}">Previous</a>{% endif %}
+  {% if page.next %}<a class="button" href="{% querystring cursor=page.next focus=None %}">Next</a>{% endif %}
+  {% if request.GET.cursor and not items %}<a href="{% querystring cursor=None focus=None %}">First page</a>{% endif %}
+</nav>
+{% endif %}
+{% include 'workspace/preview_dialog.html' %}
 {% endblock %}
 
 {% block scripts %}
-<script type="module" src="{% static 'workspace/downloads.js' %}"></script>
+<script src="{% static 'workspace/app.js' %}" defer></script>
+<script src="{% static 'workspace/downloads.js' %}" defer></script>
 {% endblock %}
