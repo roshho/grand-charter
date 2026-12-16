@@ -196,5 +196,31 @@ test('review relationships in the browser', { timeout: 90_000 }, async t => {
     assert.deepEqual(reloaded.suggested, []);
     assert.deepEqual(reloaded.constraints, before.constraints);
   });
+  await t.test('show patient cardinality and keep an explicitly saved snapshot after reload', () => {
+    browser('select', '#schema-filter', 'patient_fixture');
+    browser('select', '#graph-relation', '--by', 'label', 'patient_fixture.patients');
+    browser('click', '#graph-profile');
+    browser('wait', '--fn', 'document.querySelector("#graph-profile-results tbody") !== null');
+    const profile = browser('get', 'text', '#graph-profile-results');
+    assert.match(profile, /patient_demographics[\s\S]*At most one/);
+    assert.match(profile, /patient_notes[\s\S]*Can be many/);
+    assert.match(profile, /patient_providers[\s\S]*patient_fixture\.providers/);
+
+    browser('click', '[data-tab=compare]');
+    browser('click', '#save-snapshot');
+    browser('wait', '--fn', '!document.getElementById("saved-snapshot").disabled');
+    browser('reload');
+    browser('fill', '#connection', connection);
+    browser('click', '#connect');
+    browser('wait', '#workspace');
+    browser('click', '[data-tab=compare]');
+    browser('wait', '--fn', '!document.getElementById("saved-snapshot").disabled');
+    const [saved] = JSON.parse(browser('eval', '[document.getElementById("saved-snapshot").options[1].value]'));
+    browser('select', '#saved-snapshot', saved);
+    browser('wait', '--fn', 'document.querySelector("#comparison p") !== null');
+    assert.match(browser('get', 'text', '#comparison'), /0 changes/);
+    browser('click', '#delete-snapshot');
+    browser('wait', '--fn', 'document.getElementById("history-status").textContent === "Saved snapshot deleted."');
+  });
   assert.equal(browser('errors'), '');
 });

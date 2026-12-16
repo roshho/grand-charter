@@ -3,6 +3,7 @@ import test from 'node:test';
 import { reviewSchema } from '../backend/catalog/review.js';
 import { inferShape } from '../backend/catalog/shapes.js';
 import { compareSnapshots } from '../frontend/snapshot-diff.js';
+import { datasourceKey } from '../frontend/snapshot-history.js';
 import { generateSql } from '../backend/query/translate.js';
 
 test('schema review flags invalid indexes and skips extension-owned enum removal candidates', () => {
@@ -55,6 +56,14 @@ test('snapshot comparison detects changes by qualified object name and ignores J
     { change: 'Added', category: 'relations', name: 'private.accounts', details: '' },
     { change: 'Removed', category: 'relations', name: 'public.archived', details: '' }
   ]);
+});
+
+test('snapshot history groups captures by server, database, and role without storing passwords', () => {
+  const first = datasourceKey('postgres://reader:original@DB.example/clinic');
+  assert.equal(first, datasourceKey('postgresql://reader:rotated@db.example:5432/clinic'));
+  assert.notEqual(first, datasourceKey('postgres://writer:original@db.example/clinic'));
+  assert.notEqual(first, datasourceKey('postgres://reader:original@db.example/other'));
+  assert.ok(!first.includes('original'));
 });
 
 test('text-to-SQL sends schema context and parses a structured AI Gateway response', async t => {

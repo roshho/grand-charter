@@ -9,7 +9,7 @@ from django.shortcuts import get_object_or_404
 
 from . import access
 from .guest_access import move_exposes
-from .models import Item, MoveEvent
+from .models import FileVersion, Item, MoveEvent
 
 
 class NameConflict(Exception):
@@ -74,16 +74,23 @@ def available_name(folder, name, keep_both, kind, exclude=None, reserved=()):
         number += 1
 
 
-def publish(item, staged, *, media_type=None):
-    item.blob = staged.install()
+def activate_version(member, item, *, blob, size, media_type):
+    item.blob = blob
     item.revision = uuid4()
-    item.size = staged.size
-    item.media_type = media_type or item.media_type or mimetypes.guess_type(item.name)[0] or "application/octet-stream"
+    item.size = size
+    item.media_type = media_type
     item.save()
+    FileVersion.objects.create(item=item, revision=item.revision, blob=blob, size=size,
+                               media_type=media_type, editor=member, created_at=item.updated_at)
     from .search import enqueue
 
     enqueue(item)
     return item
+
+
+def publish(member, item, staged, *, media_type=None):
+    media_type = media_type or item.media_type or mimetypes.guess_type(item.name)[0] or "application/octet-stream"
+    return activate_version(member, item, blob=staged.install(), size=staged.size, media_type=media_type)
 
 
 @transaction.atomic
@@ -93,7 +100,20 @@ def publish_edit(member, file_id, expected_revision, staged, *, media_type=None)
     access.require_write(member, item)
     if str(item.revision) != str(expected_revision):
         raise StaleRevision
-    return publish(item, staged, media_type=media_type)
+    return publish(member, item, staged, media_type=media_type)
+
+
+@transaction.atomic
+def restore_version(member, file_id, revision, expected_revision):
+    lock_workspace()
+    item = get_object_or_404(Item, pk=file_id, kind="file")
+    access.require_write(member, item)
+    if item.revision != expected_revision:
+        raise StaleRevision
+    version = get_object_or_404(item.versions, revision=revision)
+    if item.revision == version.revision:
+        return item
+    return activate_version(member, item, blob=version.blob, size=version.size, media_type=version.media_type)
 
 
 def descendants(item):

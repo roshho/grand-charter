@@ -1,4 +1,5 @@
 import { element, table } from './dom.js';
+import { showRelationshipProfile } from './relationship-profile.js';
 
 export const relationKey = relation => JSON.stringify([relation.schema, relation.name]);
 const qualified = relation => `${relation.schema}.${relation.name}`;
@@ -94,7 +95,7 @@ function overviewColumns(nodes, edges) {
   return columns;
 }
 
-export function createRelationshipGraph(panel, { onFocus, onSuggest }) {
+export function createRelationshipGraph(panel, { onFocus, onSuggest, onProfile }) {
   const select = panel.querySelector('#graph-relation');
   const search = panel.querySelector('#graph-search');
   const focusButton = panel.querySelector('#graph-focus');
@@ -106,6 +107,8 @@ export function createRelationshipGraph(panel, { onFocus, onSuggest }) {
   const details = panel.querySelector('#graph-edge-details');
   const suggestButton = panel.querySelector('#graph-suggest');
   const suggestions = panel.querySelector('#graph-suggestions');
+  const profileButton = panel.querySelector('#graph-profile');
+  const profilePanel = panel.querySelector('#graph-profile-results');
   let snapshot, scope, focusId;
   let relations = new Map();
   let declared = [];
@@ -115,6 +118,7 @@ export function createRelationshipGraph(panel, { onFocus, onSuggest }) {
   let pending = null;
   const reports = new Map();
   const reviews = new Map();
+  const profiles = new Map();
   const reportKey = () => JSON.stringify([focusId, scope]);
   const reviewStatus = result => reviews.get(suggestionKey(result))?.reviewStatus ??
     (reviewable(result) ? 'suggested' : 'unreviewed');
@@ -321,6 +325,9 @@ export function createRelationshipGraph(panel, { onFocus, onSuggest }) {
     focusButton.setAttribute('aria-pressed', String(!overview));
     overviewButton.setAttribute('aria-pressed', String(overview));
     const focused = relations.get(focusId);
+    profileButton.hidden = overview || !['table', 'partitioned table'].includes(focused?.kind);
+    profileButton.disabled = Boolean(profiles.get(focusId)?.loading);
+    showRelationshipProfile(profilePanel, profileButton.hidden ? null : profiles.get(focusId));
     if (!focused) {
       status.textContent = 'No relations in this selection.';
       viewport.hidden = true;
@@ -377,6 +384,21 @@ export function createRelationshipGraph(panel, { onFocus, onSuggest }) {
   focusButton.addEventListener('click', () => { overview = false; render(); });
   overviewButton.addEventListener('click', () => { overview = true; render(); });
   suggestButton.addEventListener('click', requestSuggestions);
+  profileButton.addEventListener('click', async () => {
+    const focus = relations.get(focusId);
+    const id = focusId;
+    const current = snapshot;
+    profiles.set(id, { loading: true });
+    render();
+    try {
+      const profile = await onProfile({ schema: focus.schema, name: focus.name });
+      if (current === snapshot) profiles.set(id, profile);
+    } catch (error) {
+      if (current === snapshot) profiles.set(id, { error: error.message });
+    } finally {
+      if (current === snapshot) render();
+    }
+  });
 
   return {
     show(nextSnapshot, nextScope, selected) {
@@ -387,6 +409,7 @@ export function createRelationshipGraph(panel, { onFocus, onSuggest }) {
         pending = null;
         reports.clear();
         reviews.clear();
+        profiles.clear();
         search.value = '';
         relations = new Map(snapshot.relations.map(relation => [relationKey(relation), relation]));
         declared = declaredEdges(snapshot.relations);

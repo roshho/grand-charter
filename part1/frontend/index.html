@@ -44,6 +44,7 @@
         <div class="toolbar">
           <label for="database" class="sr-only">Database</label>
           <select id="database" title="Switch database"></select>
+          <button type="button" id="refresh-schema">Refresh schema</button>
           <button type="button" id="download" class="primary">Download JSON</button>
         </div>
       </div>
@@ -88,6 +89,7 @@
             <button id="graph-overview" type="button" aria-pressed="false">Schema overview</button>
           </div>
           <button id="graph-suggest" type="button" hidden>Suggest joins</button>
+          <button id="graph-profile" type="button" hidden>Check rows and cardinality</button>
         </div>
         <p id="graph-status" class="muted status" role="status"></p>
         <div class="graph-viewport" role="region" aria-label="Relationship diagram" tabindex="0" hidden>
@@ -96,6 +98,7 @@
         <section id="graph-edge-details" class="detail-section" aria-label="Relationship details" aria-live="polite" hidden></section>
         <div id="graph-edges" class="detail-section"></div>
         <section id="graph-suggestions" class="detail-section" aria-label="Join suggestions" aria-live="polite" hidden></section>
+        <section id="graph-profile-results" class="detail-section" aria-label="Rows and cardinality" aria-live="polite" hidden></section>
       </section>
       <section id="objects-panel" class="panel panel-content" hidden></section>
       <section id="interfaces-panel" class="panel panel-content" hidden></section>
@@ -126,7 +129,14 @@
       </section>
       <section id="compare-panel" class="panel panel-content" aria-labelledby="compare-title" hidden>
         <h3 id="compare-title">Compare snapshots</h3>
-        <p class="muted">Upload an earlier explorer export to find changes in database objects.</p>
+        <p class="muted">Save a snapshot in this browser or upload an earlier export to compare against the current schema.</p>
+        <div class="toolbar">
+          <button id="save-snapshot" type="button">Save current snapshot</button>
+          <label for="saved-snapshot">Saved snapshot</label>
+          <select id="saved-snapshot" disabled></select>
+          <button id="delete-snapshot" type="button" disabled>Delete saved snapshot</button>
+        </div>
+        <p id="history-status" class="status" role="status" hidden></p>
         <label for="baseline">Earlier schema JSON</label>
         <input id="baseline" type="file" accept="application/json,.json">
         <div id="comparison" class="query-results" aria-live="polite"></div>

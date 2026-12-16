@@ -4,6 +4,7 @@ from django.conf import settings
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 
 
 class Item(models.Model):
@@ -34,6 +35,21 @@ class Item(models.Model):
                 name="content_matches_item_kind",
             ),
         ]
+
+
+class FileVersion(models.Model):
+    item = models.ForeignKey(Item, on_delete=models.CASCADE, related_name="versions")
+    revision = models.UUIDField()
+    blob = models.CharField(max_length=64)
+    size = models.PositiveBigIntegerField()
+    media_type = models.CharField(max_length=120)
+    editor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [models.UniqueConstraint(fields=["item", "revision"], name="unique_file_version")]
+        indexes = [models.Index(fields=["item", "-created_at", "-id"], name="file_version_history_idx")]
 
 
 class AccessRule(models.Model):

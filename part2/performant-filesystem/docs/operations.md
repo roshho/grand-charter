@@ -31,7 +31,13 @@ Operators can read successful moves as JSON lines with `docker compose exec -T w
 
 ## Reclaim unused storage
 
-To inspect storage that can be reclaimed, stop the web app and indexer and run `docker compose run --rm --no-deps web python manage.py prune_storage`. Pass `--apply` to remove the reported unreferenced files while both processes are stopped.
+To inspect storage that can be reclaimed, stop the web app and indexer and run `docker compose run --rm --no-deps web python manage.py prune_storage`. Pass `--apply` to remove the reported unreferenced files while both processes are stopped. The command preserves bytes referenced by the current file and by version history. Deleting a file removes its history, making unreferenced bytes eligible for the next cleanup.
+
+## Configure hot file reads
+
+Each web worker caches small file bytes after a second recent access. Authorization still runs before each preview or download. The cache uses immutable blob keys, so a new upload or edit reads the new bytes without an invalidation call. Restoring an older version may reuse its bytes with a fresh revision validator.
+
+Set `FILESYSTEM_FILE_CACHE_BYTES` to change the default **32 MiB per process** and `FILESYSTEM_FILE_CACHE_MAX_FILE_BYTES` to change the default **512 KiB per file**. Set the total to zero to disable the cache. Budget memory per web process. Larger files stream from storage. Each replica warms independently, so measure storage reads and cache effectiveness on the deployed backing store.
 
 ## Back up and verify a restore
 

@@ -109,6 +109,8 @@ Use a synchronous streaming iterator for file and ZIP responses under WSGI. Keep
 
 Original-file downloads and inline preview bytes support single HTTP byte ranges. The app rechecks access for every range and sends a revision-based ETag. A client can use that ETag with `If-Range` so a file update yields a full response from the new revision. Generated ZIP archives stream as full responses. [HTTP range requests](https://www.rfc-editor.org/rfc/rfc9110.html#section-14)
 
+Cache small immutable blobs after repeat reads, behind the preview or download permission check. The bounded cache is local to each web process. It sits beside the storage reader, so deployments can keep the same authorization flow when changing the backing store. Transfer and indexing workers can stream large files directly from storage.
+
 ## Search and indexing
 
 Catalog publication makes the filename searchable immediately. The search query combines a case-insensitive filename match and PostgreSQL full-text matches for the current revision. Apply the same named-member access query before producing pages, counts, and excerpts. Combine keyword search with type and byte-size filters. Use a GIN index over extracted text and measure filename queries against the 10,000-item fixture. [PostgreSQL full-text indexes](https://www.postgresql.org/docs/current/textsearch-indexes.html)
@@ -116,6 +118,8 @@ Catalog publication makes the filename searchable immediately. The search query 
 The worker claims a job with a short transaction and a recoverable lease. It reuses its database connection while draining the queue and releases it before sleeping with no work or after a disconnect. Extract text outside the transaction. Read UTF-8 text, extract text from DOCX and selectable PDF pages, and use a local DOC reader such as Antiword for binary Word files. Bound parsing time, output, and memory. Commit the extracted text only if the item still points at the job's revision. Search stops using the old revision as soon as a save commits. Extraction failure leaves the filename available and reports the indexing failure. Expired claims can be retried after restart. [PostgreSQL queue locking](https://www.postgresql.org/docs/current/sql-select.html#SQL-FOR-UPDATE-SHARE), [Debian Antiword package](https://packages.debian.org/stable/antiword)
 
 ## Editing
+
+Each publication records the file revision, editor, timestamp, and immutable blob reference in the same transaction as the current pointer and indexing job. The migration records the latest version for existing files. Members with current Write access can download older revisions or restore one. A restore verifies the current revision and publishes a new revision using the retained bytes. Earlier versions survive until the file is deleted, and offline cleanup checks all retained references.
 
 For a text save, compare the submitted revision with the current one and check Write inside the publishing transaction. A stale save returns a conflict. The browser keeps the unsaved text.
 

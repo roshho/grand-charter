@@ -13,6 +13,10 @@ from django.core.management import call_command
 from django.test import Client, SimpleTestCase, TestCase, override_settings
 from pypdf import PdfWriter
 
+from workspace import storage
+from workspace.blob_cache import HotFileCache
+from workspace.models import Item
+
 
 class FileEditingTests(TestCase):
     def setUp(self):
@@ -144,6 +148,60 @@ class FileEditingTests(TestCase):
                 fallback = self.client.get(url, headers={"Range": header})
                 self.assertEqual(fallback.status_code, 200)
                 self.assertEqual(b"".join(fallback.streaming_content), b"New contents")
+
+    def test_warm_file_reads_preserve_range_and_authorization(self):
+        payload = b"Cached document"
+        item = self.upload("agreement.txt", payload)
+        self.login("reader")
+        url = f"/items/{item['id']}/download/"
+        with (
+            patch("workspace.file_bytes.hot_files", HotFileCache(128, 64)),
+            patch("workspace.blob_cache.open_blob", wraps=storage.open_blob) as backing,
+        ):
+            for _ in range(2):
+                response = self.client.get(url)
+                self.assertEqual(b"".join(response.streaming_content), payload)
+            response = self.client.get(url, headers={"Range": "bytes=0-5"})
+            self.assertEqual(response.status_code, 206)
+            self.assertEqual(b"".join(response.streaming_content), b"Cached")
+            self.assertEqual(backing.call_count, 2)
+            self.change_access(item, "reader", "deny")
+            self.assertEqual(self.client.get(url).status_code, 404)
+            self.assertEqual(backing.call_count, 2)
+
+    def test_file_version_restore_preserves_history_and_reindexes(self):
+        original = self.upload("agreement.txt", b"Original willow")
+        file_id = original["id"]
+        base = f"/items/{file_id}/"
+        history = base + "versions/"
+        previous = f"{history}{original['revision']}/"
+        self.assertContains(self.client.get(base + "preview/"), "Version history")
+        edited = self.client.post(base + "edit-text/", {"revision": original["revision"], "text": "Revised spruce"})
+        self.assertEqual(edited.status_code, 302)
+        latest = Item.objects.get(pk=file_id)
+        self.assertContains(self.client.get(history), "Restore")
+        download = self.client.get(previous + "download/")
+        self.assertEqual(b"".join(download.streaming_content), b"Original willow")
+
+        self.login("reader")
+        self.assertEqual(self.client.get(history).status_code, 403)
+        self.assertEqual(self.client.get(previous + "download/").status_code, 403)
+        self.assertEqual(self.client.post(previous + "restore/", {"current_revision": latest.revision}).status_code, 403)
+        self.login("writer")
+
+        restored = self.client.post(previous + "restore/", {"current_revision": latest.revision})
+        self.assertRedirects(restored, history)
+        item = Item.objects.get(pk=file_id)
+        self.assertNotIn(str(item.revision), [original["revision"], str(latest.revision)])
+        self.assertEqual(item.versions.count(), 3)
+        self.assertEqual(item.versions.get(revision=item.revision).editor.username, "writer")
+        self.assertEqual(item.blob, item.versions.get(revision=original["revision"]).blob)
+        self.assertEqual(b"".join(self.client.get(base + "download/").streaming_content), b"Original willow")
+        self.assertEqual(self.client.post(previous + "restore/", {"current_revision": latest.revision}).status_code, 409)
+        self.assertEqual(item.versions.count(), 3)
+        call_command("index_files", "--once", verbosity=0)
+        self.assertEqual(self.client.get("/api/search/", {"q": "willow"}).json()["total"], 1)
+        self.assertEqual(self.client.get("/api/search/", {"q": "spruce"}).json()["total"], 0)
 
     def test_directly_shared_preview_returns_to_shares_without_showing_the_private_parent(self):
         drafts = next(item for item in self.client.get("/api/folders/").json()["items"] if item["name"] == "Drafts")

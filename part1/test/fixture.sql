@@ -1,5 +1,56 @@
 CREATE SCHEMA catalog_fixture;
 CREATE SCHEMA isolated_fixture;
+CREATE SCHEMA patient_fixture;
+
+CREATE TYPE patient_fixture.intake_status AS ENUM ('draft', 'ready');
+CREATE TABLE patient_fixture.patients (
+  id integer PRIMARY KEY,
+  status patient_fixture.intake_status NOT NULL
+);
+CREATE TABLE patient_fixture.patient_demographics (
+  patient_id integer PRIMARY KEY REFERENCES patient_fixture.patients,
+  preferred_language text
+);
+CREATE TABLE patient_fixture.patient_preferences (
+  id integer PRIMARY KEY,
+  patient_id integer NOT NULL REFERENCES patient_fixture.patients,
+  contact_method text
+);
+CREATE UNIQUE INDEX patient_preferences_per_patient
+  ON patient_fixture.patient_preferences (patient_id) INCLUDE (contact_method);
+CREATE TABLE patient_fixture.encounters (
+  id integer PRIMARY KEY,
+  patient_id integer NOT NULL REFERENCES patient_fixture.patients,
+  visit_date date NOT NULL
+);
+CREATE TABLE patient_fixture.patient_notes (
+  id integer PRIMARY KEY,
+  patient_id integer NOT NULL REFERENCES patient_fixture.patients,
+  note text
+);
+CREATE TABLE patient_fixture.providers (id integer PRIMARY KEY);
+CREATE TABLE patient_fixture.patient_providers (
+  patient_id integer REFERENCES patient_fixture.patients,
+  provider_id integer REFERENCES patient_fixture.providers,
+  PRIMARY KEY (patient_id, provider_id)
+);
+INSERT INTO patient_fixture.patients VALUES (1, 'ready');
+INSERT INTO patient_fixture.patient_demographics VALUES (1, 'en');
+INSERT INTO patient_fixture.patient_preferences VALUES (1, 1, 'mail');
+INSERT INTO patient_fixture.encounters VALUES (1, 1, '2026-11-01'), (2, 1, '2026-11-15');
+INSERT INTO patient_fixture.patient_notes VALUES (1, 1, 'synthetic-note-example');
+INSERT INTO patient_fixture.providers VALUES (1), (2);
+INSERT INTO patient_fixture.patient_providers VALUES (1, 1), (1, 2);
+CREATE VIEW patient_fixture.patient_summary AS
+  SELECT p.id, p.status, d.preferred_language, prefs.contact_method,
+    coalesce(visits.encounter_count, 0) AS encounter_count
+  FROM patient_fixture.patients p
+  LEFT JOIN patient_fixture.patient_demographics d ON d.patient_id = p.id
+  LEFT JOIN patient_fixture.patient_preferences prefs ON prefs.patient_id = p.id
+  LEFT JOIN (
+    SELECT patient_id, count(*) AS encounter_count FROM patient_fixture.encounters GROUP BY patient_id
+  ) visits ON visits.patient_id = p.id;
+CREATE VIEW patient_fixture.ready_patients AS SELECT id FROM patient_fixture.patient_summary WHERE status = 'ready';
 
 CREATE TABLE isolated_fixture.notes (
   id integer PRIMARY KEY,
@@ -105,6 +156,8 @@ INSERT INTO suggestion_fixture.few_notes VALUES (1), (99);
 CREATE ROLE charter_graph_reader LOGIN PASSWORD 'graph_fixture_reader';
 GRANT USAGE ON SCHEMA suggestion_fixture TO charter_graph_reader;
 GRANT SELECT ON suggestion_fixture.notes TO charter_graph_reader;
+GRANT USAGE ON SCHEMA patient_fixture TO charter_graph_reader;
+GRANT SELECT ON patient_fixture.patients TO charter_graph_reader;
 
 CREATE SCHEMA alternatives_fixture;
 CREATE TABLE alternatives_fixture.projects (id integer PRIMARY KEY);

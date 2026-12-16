@@ -180,7 +180,7 @@ class WorkspaceTest(TestCase):
         self.assertEqual(self.client.post(endpoint, {"confirm": True}, content_type="application/json").status_code, 200)
         self.assertEqual(admin.get(f"/api/folders/{child}/").status_code, 404)
 
-    def test_offline_cleanup_keeps_the_latest_downloadable_revision(self):
+    def test_offline_cleanup_keeps_current_and_historical_revisions(self):
         with tempfile.TemporaryDirectory() as directory, self.settings(DATA_ROOT=Path(directory)):
             self.client.post("/login/", {"username": "writer", "password": "demo-password"})
             drafts = next(item["id"] for item in self.client.get("/api/folders/").json()["items"] if item["name"] == "Drafts")
@@ -192,9 +192,12 @@ class WorkspaceTest(TestCase):
             item = self.client.put(f"/api/uploads/{plan['uploads'][0]['id']}/", b"draft", content_type="application/octet-stream").json()
             url = f"/items/{item['id']}/"
             self.assertEqual(self.client.post(url + "edit-text/", {"revision": item["revision"], "text": "final"}).status_code, 302)
+            (Path(directory) / "blobs" / "orphan").write_bytes(b"orphan")
 
             output = StringIO()
             call_command("prune_storage", "--apply", stdout=output)
             self.assertIn("Removed 1 unreferenced file.", output.getvalue())
             response = self.client.get(url + "download/")
             self.assertEqual(b"".join(response.streaming_content), b"final")
+            previous = self.client.get(f"{url}versions/{item['revision']}/download/")
+            self.assertEqual(b"".join(previous.streaming_content), b"draft")

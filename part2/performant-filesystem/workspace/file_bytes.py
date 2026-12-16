@@ -1,16 +1,17 @@
-import os
 import re
+from io import SEEK_END
 
 from django.http import FileResponse, Http404, HttpResponse
 from django.utils.cache import get_conditional_response
 from django.utils.http import http_date
 
+from .blob_cache import hot_files
 from .storage import open_blob
 
 
-def open_item_blob(item):
+def open_item_blob(item, *, cache=False):
     try:
-        return open_blob(item.blob)
+        return hot_files.open(item.blob, item.size) if cache else open_blob(item.blob)
     except FileNotFoundError as error:
         raise Http404 from error
 
@@ -48,9 +49,9 @@ def _byte_range(value, size):
     return (start, min(end + 1, size)) if end >= start else None
 
 
-def file_response(request, item, source, *, content_type, as_attachment=False):
-    etag = f'"{item.revision}"'
-    modified = int(item.updated_at.timestamp())
+def file_response(request, item, source, *, content_type, as_attachment=False, version=None):
+    etag = f'"{(version or item).revision}"'
+    modified = int((version.created_at if version else item.updated_at).timestamp())
     try:
         response = get_conditional_response(request, etag=etag, last_modified=modified)
         if response is not None:
@@ -59,7 +60,8 @@ def file_response(request, item, source, *, content_type, as_attachment=False):
             content_range = None
             requested_range = request.headers.get("Range")
             if requested_range and request.method == "GET" and request.headers.get("If-Range", etag) == etag:
-                size = os.fstat(source.fileno()).st_size
+                size = source.seek(0, SEEK_END)
+                source.seek(0)
                 content_range = _byte_range(requested_range, size)
             if content_range is None:
                 response = FileResponse(source, filename=item.name, content_type=content_type,

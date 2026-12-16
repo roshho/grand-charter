@@ -1,0 +1,41 @@
+{% extends "workspace/base.html" %}
+{% block title %}Version history · {{ item.name }}{% endblock %}
+{% block content %}
+<p><a href="{% url 'preview' item.id %}">Back to preview</a></p>
+<h1>Version history</h1>
+<p>{{ item.name }}</p>
+{% if conflict %}<p role="status">The file changed. Review the current version before restoring.</p>{% endif %}
+<div class="panel">
+  <table class="file-table">
+    <thead><tr><th scope="col">Saved</th><th scope="col">Edited by</th><th scope="col">Size</th><th scope="col">Actions</th></tr></thead>
+    <tbody>
+    {% for version in versions %}
+      <tr>
+        <td>{{ version.created_at|date:"M j, Y, H:i:s" }}{% if version.revision == item.revision %} · Current{% endif %}</td>
+        <td>{{ version.editor.username|default:"Unknown" }}</td>
+        <td>{{ version.size|filesizeformat }}</td>
+        <td>
+          <div class="toolbar">
+            <a href="{% url 'file-version-download' item.id version.revision %}">Download</a>
+            {% if version.revision != item.revision %}
+            <form method="post" action="{% url 'file-version-restore' item.id version.revision %}">
+              {% csrf_token %}
+              <input type="hidden" name="current_revision" value="{{ item.revision }}">
+              <button type="submit">Restore</button>
+            </form>
+            {% endif %}
+          </div>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if versions.has_other_pages %}
+<nav class="toolbar" aria-label="Version history pages">
+  {% if versions.has_previous %}<a href="?page={{ versions.previous_page_number }}">Previous</a>{% endif %}
+  <span>Page {{ versions.number }} of {{ versions.paginator.num_pages }}</span>
+  {% if versions.has_next %}<a href="?page={{ versions.next_page_number }}">Next</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

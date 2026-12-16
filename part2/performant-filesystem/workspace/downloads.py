@@ -208,6 +208,6 @@ def file_download(request, item_id):
     return download_bytes(request, item)
 
 
-def download_bytes(request, item):
-    return file_response(request, item, open_item_blob(item), as_attachment=True,
-                         content_type="application/octet-stream")
+def download_bytes(request, item, version=None):
+    return file_response(request, item, open_item_blob(version or item, cache=True), as_attachment=True,
+                         content_type="application/octet-stream", version=version)

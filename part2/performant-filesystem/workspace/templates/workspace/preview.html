@@ -16,6 +16,7 @@
     <a href="{{ download_url }}">Download</a>
   {% endif %}
   {% if edit_url %}<a href="{{ edit_url }}">Edit</a>{% endif %}
+  {% if versions_url %}<a href="{{ versions_url }}">Version history</a>{% endif %}
 </div>
 {% if kind == "text" %}
   <pre style="white-space:pre-wrap;overflow-wrap:anywhere">{{ text }}</pre>

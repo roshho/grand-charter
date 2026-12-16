@@ -31,6 +31,8 @@ postgres://explorer:explorer_fixture_password@127.0.0.1:55432/schema_explorer_te
 
 Select `catalog_fixture.projects` to find the `organization_id` foreign key and the `active_projects_by_organization` index. **Interfaces** shows the structure of `projects.metadata`. Download the JSON and choose the same file under **Compare** to see zero changes.
 
+To try the patient example, focus `patient_fixture.patients` in **Relationship graph** and select **Check rows and cardinality**. Demographics and preferences allow at most one row per patient. Notes happen to have one row in the fixture and can have more. `patient_providers` links patients to providers, and `patient_summary` joins the one-to-one details and counts encounters while keeping one row per patient.
+
 ### Local settings
 
 Set these values in `part1/.env` or in the shell before running `npm start`. Restart the explorer after changing them.
@@ -50,6 +52,8 @@ The explorer listens on loopback and keeps the connection URL in memory for the 
 - **Schema review** reports enum types with matching labels or no recorded dependents, enum labels that differ only by case or spacing, matching ordinary B-tree indexes, and invalid indexes. The JSON export includes the findings and suggested actions. Check application queries and business meanings before planning a migration.
 - **Interfaces** shows structural types observed in JSON and JSONB fields. Sampling reads up to 25 rows per eligible relation and skips values over 16 KiB. The export contains property shapes and sampling coverage. Declared application interfaces require the application’s source code.
 - **Relationship graph** shows incoming and outgoing foreign keys, including ordered column pairs and validation status. Switch to **Schema overview** to browse the selected schema.
+- **Check rows and cardinality** in the focused graph counts up to 250 rows visible to the connected role for the selected table and its direct neighbors. It distinguishes foreign keys with an enforced unique source key from keys that allow repeated children. **Also references** shows where a child connects to another parent. The check returns aggregate counts and key definitions.
+- **Compare snapshots** can save a capture in the current browser for the combination of database host, port, database, and role. Use **Refresh schema** to get a new capture, then select an earlier saved snapshot or upload an export. Diffs show recorded view dependencies, enum columns, and referencing foreign keys when available. Saved snapshots include catalog metadata and stay in that browser.
 - **Suggest joins** checks plausible single-column joins using up to 250 source rows per candidate. You can approve or dismiss suggestions after reviewing the matches. The export contains the current review under `suggestedRelationships` when available. Analyzing a fresh snapshot clears the review.
 
 ### Text to SQL

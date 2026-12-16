@@ -3,7 +3,7 @@ from pathlib import Path
 from django.conf import settings
 from django.core.management.base import BaseCommand
 
-from workspace.models import Item
+from workspace.models import FileVersion, Item
 
 
 class Command(BaseCommand):
@@ -15,6 +15,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         root = Path(settings.DATA_ROOT)
         live = set(Item.objects.filter(kind="file").values_list("blob", flat=True))
+        live.update(FileVersion.objects.values_list("blob", flat=True).distinct().order_by())
         candidates = [
             path for path in (root / "blobs").glob("*") if path.is_file() and path.name not in live
         ]

@@ -163,7 +163,7 @@ def receive(member, upload_id, stream, choice, serialize):
                            .exclude(pk=entry.pk).values_list("name", flat=True))
         name = catalog.available_name(entry.parent, entry.name, keep, "file", reserved=reserved)
         item = Item(parent=entry.parent, kind="file", name=name)
-        catalog.publish(item, staged)
+        catalog.publish(member, item, staged)
         entry.result = serialize(item)
         entry.save(update_fields=["result"])
         return entry.result

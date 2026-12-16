@@ -67,13 +67,13 @@ def _preview_kind(mime):
 
 
 def preview_kind(item):
-    with open_item_blob(item) as source:
+    with open_item_blob(item, cache=True) as source:
         return _preview_kind(_preview_mime(item, source.read(4096)))
 
 
 def preview_bytes(request, item):
     """Return preview bytes after the caller has authorized the item."""
-    source = open_item_blob(item)
+    source = open_item_blob(item, cache=True)
     try:
         mime = _preview_mime(item, source.read(4096))
         if not mime:
@@ -89,9 +89,10 @@ def preview_bytes(request, item):
 
 def render_preview(
     request, item, *, content_url, download_url, edit_url=None, return_url=None, download_plan_url=None,
+    versions_url=None,
 ):
     """Build the same preview for a named member or an authorized guest."""
-    with open_item_blob(item) as source:
+    with open_item_blob(item, cache=True) as source:
         prefix = source.read(TEXT_PREVIEW_LIMIT)
     kind = _preview_kind(_preview_mime(item, prefix))
     truncated = item.size > len(prefix)
@@ -105,6 +106,7 @@ def render_preview(
         "download_url": download_url,
         "download_plan_url": download_plan_url,
         "edit_url": edit_url,
+        "versions_url": versions_url,
         "return_url": return_url,
     })
     response["Cache-Control"] = "private, no-store"
@@ -122,7 +124,8 @@ def preview(request, item_id):
         else:
             return_url = f"/?folder={item.parent_id}"
     edit_url = None
-    if member_access(request.user, item) == "write":
+    can_write = member_access(request.user, item) == "write"
+    if can_write:
         if Path(item.name).suffix.lower() in WORD_EXTENSIONS:
             edit_url = reverse("edit_word", args=[item.id])
         elif item.size <= TEXT_EDIT_LIMIT and preview_kind(item) == "text":
@@ -134,6 +137,7 @@ def preview(request, item_id):
         download_url=reverse("file-download", args=[item.id]),
         download_plan_url=reverse("download-plan"),
         edit_url=edit_url,
+        versions_url=reverse("file-versions", args=[item.id]) if can_write else None,
         return_url=return_url,
     )
 

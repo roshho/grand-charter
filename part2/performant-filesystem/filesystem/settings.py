@@ -8,6 +8,8 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_ROOT = Path(os.environ.get("FILESYSTEM_DATA", BASE_DIR / ".data" / "files"))
 MAX_UPLOAD_BYTES = int(os.environ.get("FILESYSTEM_MAX_UPLOAD_BYTES") or 8 * 1024**3)
 STAGING_BUDGET_BYTES = int(os.environ.get("FILESYSTEM_STAGING_BUDGET_BYTES") or 24 * 1024**3)
+FILE_CACHE_BYTES = int(os.environ.get("FILESYSTEM_FILE_CACHE_BYTES") or 32 * 1024**2)
+FILE_CACHE_MAX_FILE_BYTES = int(os.environ.get("FILESYSTEM_FILE_CACHE_MAX_FILE_BYTES") or 512 * 1024)
 
 
 def volume_secret():
