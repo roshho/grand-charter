@@ -31,23 +31,68 @@ function index(snapshot) {
   return entries;
 }
 
+function indexDependents(snapshots) {
+  const dependents = new Map();
+  function add(category, schema, name, dependentSchema, dependentName, kind, column) {
+    const target = JSON.stringify([category, schema, name]);
+    const relation = JSON.stringify(['relations', dependentSchema, dependentName]);
+    if (target === relation) return;
+    const label = column ? `${dependentSchema}.${dependentName}.${column} (${kind})` :
+      `${dependentSchema}.${dependentName} (${kind})`;
+    if (!dependents.has(target)) dependents.set(target, new Map());
+    dependents.get(target).set(label, { relation, kind });
+  }
+  for (const snapshot of snapshots) {
+    for (const item of snapshot.dependencies ?? []) {
+      add(item.category, item.schema, item.name, item.dependentSchema, item.dependentName, item.kind, item.column);
+    }
+    for (const relation of snapshot.relations) {
+      for (const { references } of relation.constraints ?? []) {
+        if (references) add('relations', references.schema, references.table, relation.schema, relation.name, 'foreign key');
+      }
+    }
+  }
+  return dependents;
+}
+
+function affectedObjects(key, dependents) {
+  const labels = new Set();
+  const seen = new Set([key]);
+  const pending = [key];
+  for (const current of pending) {
+    for (const [label, { relation, kind }] of dependents.get(current) ?? []) {
+      if (current === key || kind === 'view') labels.add(label);
+      if ((kind === 'view' || kind === 'column') && !seen.has(relation)) {
+        seen.add(relation);
+        pending.push(relation);
+      }
+    }
+  }
+  return [...labels].sort();
+}
+
 export function compareSnapshots(earlier, current) {
   const before = index(earlier);
   const after = index(current);
+  const dependents = indexDependents([earlier, current]);
   const changes = [];
+  function add(change, key, category, name, details) {
+    const affected = change === 'Added' ? [] : affectedObjects(key, dependents);
+    changes.push({ change, category, name, details, ...(affected.length ? { affected } : {}) });
+  }
   for (const [key, { category, name, object }] of after) {
-    if (!before.has(key)) changes.push({ change: 'Added', category, name, details: '' });
+    if (!before.has(key)) add('Added', key, category, name, '');
     else {
       const previous = before.get(key).object;
       if (canonical(previous) !== canonical(object)) {
         const fields = [...new Set([...Object.keys(previous), ...Object.keys(object)])];
         const details = fields.filter(field => canonical(previous[field]) !== canonical(object[field])).join(', ');
-        changes.push({ change: 'Changed', category, name, details });
+        add('Changed', key, category, name, details);
       }
     }
   }
   for (const [key, { category, name }] of before) {
-    if (!after.has(key)) changes.push({ change: 'Removed', category, name, details: '' });
+    if (!after.has(key)) add('Removed', key, category, name, '');
   }
   return changes;
 }

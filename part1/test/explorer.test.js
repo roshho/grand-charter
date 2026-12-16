@@ -3,6 +3,7 @@ import test from 'node:test';
 import { reviewSchema } from '../backend/catalog/review.js';
 import { inferShape } from '../backend/catalog/shapes.js';
 import { compareSnapshots } from '../frontend/snapshot-diff.js';
+import { datasourceKey } from '../frontend/snapshot-history.js';
 import { generateSql } from '../backend/query/translate.js';
 
 test('schema review flags invalid indexes and skips extension-owned enum removal candidates', () => {
@@ -57,6 +58,14 @@ test('snapshot comparison detects changes by qualified object name and ignores J
   ]);
 });
 
+test('snapshot history groups captures by server, database, and role without storing passwords', () => {
+  const first = datasourceKey('postgres://reader:original@DB.example/clinic');
+  assert.equal(first, datasourceKey('postgresql://reader:rotated@db.example:5432/clinic'));
+  assert.notEqual(first, datasourceKey('postgres://writer:original@db.example/clinic'));
+  assert.notEqual(first, datasourceKey('postgres://reader:original@db.example/other'));
+  assert.ok(!first.includes('original'));
+});
+
 test('text-to-SQL sends schema context and parses a structured AI Gateway response', async t => {
   const originalKey = process.env.AI_GATEWAY_API_KEY;
   const originalModel = process.env.AI_GATEWAY_MODEL;
@@ -69,6 +78,8 @@ test('text-to-SQL sends schema context and parses a structured AI Gateway respon
     else process.env.AI_GATEWAY_MODEL = originalModel;
   });
   const expected = { sql: 'SELECT count(*) FROM public.accounts', note: 'Counts accounts.' };
+  const metadata = { relations: ['public.accounts (id integer)'] };
+  let context = metadata;
   let modelDraft = expected;
   const gatewayFetch = t.mock.method(globalThis, 'fetch', async (url, options) => {
     assert.equal(url, 'https://ai-gateway.vercel.sh/v4/ai/language-model');
@@ -78,10 +89,11 @@ test('text-to-SQL sends schema context and parses a structured AI Gateway respon
     const body = JSON.parse(options.body);
     assert.equal(body.providerOptions.openai.store, false);
     assert.equal(body.responseFormat.type, 'json');
-    assert.deepEqual(body.responseFormat.schema.required, ['sql', 'note']);
+    assert.deepEqual(body.responseFormat.schema.required,
+      context.approvedJoins ? ['sql', 'note', 'approvedJoinIds'] : ['sql', 'note']);
     const user = body.prompt.find(message => message.role === 'user');
     assert.deepEqual(JSON.parse(user.content[0].text), {
-      question: 'Count accounts.', schema: { relations: ['public.accounts (id integer)'] }
+      question: 'Count accounts.', schema: context
     });
     return Response.json({
       content: [{ type: 'text', text: JSON.stringify(modelDraft) }],
@@ -89,8 +101,13 @@ test('text-to-SQL sends schema context and parses a structured AI Gateway respon
       usage: { inputTokens: { total: 12 }, outputTokens: { total: 8 } }
     });
   });
-  const metadata = { relations: ['public.accounts (id integer)'] };
   assert.deepEqual(await generateSql('Count accounts.', metadata), expected);
+  context = { ...metadata, approvedJoins: [{ id: 'join-1', equality: 'public.notes.account_id = public.accounts.id' }] };
+  modelDraft = { ...expected, approvedJoinIds: ['join-1'] };
+  assert.deepEqual(await generateSql('Count accounts.', context), modelDraft);
+  modelDraft = { ...expected, approvedJoinIds: ['join-9'] };
+  await assert.rejects(generateSql('Count accounts.', context), /valid SQL draft/);
+  context = metadata;
   process.env.AI_GATEWAY_MODEL = 'openai/gpt-4.1';
   modelDraft = { sql: null, note: 'Invalid draft.' };
   await assert.rejects(generateSql('Count accounts.', metadata), /valid SQL draft/);

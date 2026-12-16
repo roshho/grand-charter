@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 
 const connection = 'postgres://explorer:explorer_fixture_password@127.0.0.1:55432/schema_explorer_test';
@@ -132,23 +135,20 @@ test('review relationships in the browser', { timeout: 90_000 }, async t => {
     browser('wait', '--text', 'Small sample');
   });
 
-  await t.test('review suggested joins locally and export the decision', () => {
+  await t.test('review suggested joins locally and export the decision', t => {
+    const directory = mkdtempSync(join(tmpdir(), 'charter-browser-'));
+    const file = join(directory, 'schema.json');
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+
     function downloadReview() {
-      return JSON.parse(browser('eval', String.raw`(async () => {
-        const create = URL.createObjectURL;
-        const click = HTMLAnchorElement.prototype.click;
-        let blob;
-        URL.createObjectURL = value => { blob = value; return create(value); };
-        HTMLAnchorElement.prototype.click = () => {};
-        try { document.getElementById('download').click(); }
-        finally { URL.createObjectURL = create; HTMLAnchorElement.prototype.click = click; }
-        const snapshot = JSON.parse(await blob.text());
-        return {
-          suggested: snapshot.suggestedRelationships ?? [],
-          constraints: snapshot.relations.filter(item => item.schema === 'suggestion_fixture')
-            .map(item => item.constraints)
-        };
-      })()`));
+      browser('download', '#download', file);
+      const snapshot = JSON.parse(readFileSync(file, 'utf8'));
+      assert.ok(snapshot.interfacesSampledAt);
+      return {
+        suggested: snapshot.suggestedRelationships ?? [],
+        constraints: snapshot.relations.filter(item => item.schema === 'suggestion_fixture')
+          .map(item => item.constraints)
+      };
     }
 
     browser('select', '#graph-relation', '--by', 'label', 'suggestion_fixture.notes');
@@ -193,8 +193,35 @@ test('review relationships in the browser', { timeout: 90_000 }, async t => {
     browser('click', '#connect');
     browser('wait', '--text', 'Connected to schema_explorer_test');
     const reloaded = downloadReview();
-    assert.deepEqual(reloaded.suggested, []);
+    assert.equal(reloaded.suggested.find(item => item.target.name === 'legacy_projects').reviewStatus, 'approved');
+    assert.equal(reloaded.suggested.find(item => item.target.name === 'projects').reviewStatus, 'dismissed');
     assert.deepEqual(reloaded.constraints, before.constraints);
+  });
+  await t.test('show patient cardinality and keep an explicitly saved snapshot after reload', () => {
+    browser('select', '#schema-filter', 'patient_fixture');
+    browser('select', '#graph-relation', '--by', 'label', 'patient_fixture.patients');
+    browser('click', '#graph-profile');
+    browser('wait', '--fn', 'document.querySelector("#graph-profile-results tbody") !== null');
+    const profile = browser('get', 'text', '#graph-profile-results');
+    assert.match(profile, /patient_demographics[\s\S]*At most one/);
+    assert.match(profile, /patient_notes[\s\S]*Can be many/);
+    assert.match(profile, /patient_providers[\s\S]*patient_fixture\.providers/);
+
+    browser('click', '[data-tab=compare]');
+    browser('click', '#save-snapshot');
+    browser('wait', '--fn', '!document.getElementById("saved-snapshot").disabled');
+    browser('reload');
+    browser('fill', '#connection', connection);
+    browser('click', '#connect');
+    browser('wait', '#workspace');
+    browser('click', '[data-tab=compare]');
+    browser('wait', '--fn', '!document.getElementById("saved-snapshot").disabled');
+    const [saved] = JSON.parse(browser('eval', '[document.getElementById("saved-snapshot").options[1].value]'));
+    browser('select', '#saved-snapshot', saved);
+    browser('wait', '--fn', 'document.querySelector("#comparison p") !== null');
+    assert.match(browser('get', 'text', '#comparison'), /0 changes/);
+    browser('click', '#delete-snapshot');
+    browser('wait', '--fn', 'document.getElementById("history-status").textContent === "Saved snapshot deleted."');
   });
   assert.equal(browser('errors'), '');
 });

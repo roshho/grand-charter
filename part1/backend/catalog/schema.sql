@@ -180,6 +180,28 @@ SELECT jsonb_build_object(
     SELECT coalesce(jsonb_agg(jsonb_build_object('schema', n.nspname, 'name', e.extname,
       'version', e.extversion) ORDER BY e.extname), '[]')
     FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace
+  ),
+  'dependencies', (
+    SELECT coalesce(jsonb_agg(to_jsonb(d) ORDER BY d.category, d.schema, d.name,
+      d."dependentSchema", d."dependentName", d."column"), '[]')
+    FROM (
+      SELECT DISTINCT 'relations' AS category, base.schema_name AS schema, base.relname AS name,
+        v.schema_name AS "dependentSchema", v.relname AS "dependentName",
+        NULL::text AS "column", 'view' AS kind
+      FROM relations v
+      JOIN pg_rewrite rw ON rw.ev_class = v.oid AND rw.rulename = '_RETURN'
+      JOIN pg_depend recorded ON recorded.classid = 'pg_rewrite'::regclass AND recorded.objid = rw.oid
+        AND recorded.refclassid = 'pg_class'::regclass
+      JOIN relations base ON base.oid = recorded.refobjid AND base.oid <> v.oid
+      WHERE v.relkind IN ('v', 'm')
+      UNION ALL
+      SELECT 'types', enum_schema.nspname, enum_type.typname, r.schema_name, r.relname, a.attname, 'column'
+      FROM relations r
+      JOIN pg_attribute a ON a.attrelid = r.oid AND a.attnum > 0 AND NOT a.attisdropped
+      JOIN pg_type actual_type ON actual_type.oid = a.atttypid
+      JOIN pg_type enum_type ON enum_type.oid IN (actual_type.oid, actual_type.typelem) AND enum_type.typtype = 'e'
+      JOIN namespaces enum_schema ON enum_schema.oid = enum_type.typnamespace
+    ) d
   )
 ) AS snapshot, (
   SELECT coalesce(jsonb_agg(jsonb_build_object('schema', m.schema_name, 'table', m.relname, 'names', m.names)
