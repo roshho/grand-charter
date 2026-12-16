@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grand Charter · Engineering Take-Home</title>
+<style>
+:root {
+  color-scheme: light;
+  --paper: #f7f5ef;
+  --white: #fffefb;
+  --ink: #252c36;
+  --muted: #535d6b;
+  --navy: #203650;
+  --blue: #00367e;
+  --rust: #a64837;
+  --line: #d8dce0;
+  --soft: #edf1f6;
+  --serif: 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+  --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font: 16px/1.45 system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: #eae9e3; color: var(--ink); }
+h1, h2, h3, p, figure { margin: 0; }
+h1, h2, h3 { color: var(--navy); }
+h1, h2 { font: 400 5.2cqw/1.05 var(--serif); letter-spacing: -.047em; }
+h1 { font-size: 8.1cqw; }
+h3 { font: 400 2.5cqw/1.12 var(--serif); letter-spacing: -.03em; }
+strong { font-weight: 680; }
+code { font: .88em var(--mono); }
+a { color: var(--blue); }
+.stage { width: min(calc(100% - 2rem), calc((100dvh - 5rem) * 16 / 9), 1360px); margin: 1rem auto 0; }
+.slide { width: 100%; aspect-ratio: 16 / 9; container-type: inline-size; background: var(--paper); box-shadow: 0 10px 35px #2036501a; }
+.frame { height: 100%; display: flex; flex-direction: column; gap: 1.65cqw; padding: 3.1cqw 4.25cqw 2.1cqw; font-size: 1.69cqw; }
+.kicker { color: var(--rust); font-size: 1.13cqw; font-weight: 750; letter-spacing: .13em; text-transform: uppercase; }
+.lead { color: var(--muted); font-size: 1.9cqw; max-width: 62ch; }
+.cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.45cqw; }
+.cols.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.card { padding: 1.55cqw 1.65cqw; background: var(--white); border: 1px solid var(--line); border-radius: .45cqw; }
+.card h3 + p { margin-top: .45cqw; }
+.card .label { margin-bottom: .6cqw; }
+.label { display: block; color: var(--blue); font-size: 1.12cqw; font-weight: 750; letter-spacing: .095em; text-transform: uppercase; }
+ul { margin: .65cqw 0 0; padding-left: 1.45em; }
+li + li { margin-top: .52cqw; }
+.compact { font-size: 1.49cqw; }
+.flow { display: flex; align-items: stretch; gap: .75cqw; }
+.step { flex: 1; display: grid; gap: .4cqw; align-content: center; min-height: 6.55cqw; padding: .85cqw 1.1cqw; background: var(--soft); border: 1px solid var(--line); border-radius: .36cqw; color: var(--navy); }
+.step strong { display: block; font-size: 1.62cqw; line-height: 1.25; }
+.step span { font-size: 1.22cqw; line-height: 1.25; color: var(--muted); }
+.arrow { align-self: center; color: var(--rust); font: 2.15cqw var(--serif); }
+.callout { padding: .85cqw 1.25cqw; background: var(--soft); border-left: .23cqw solid var(--blue); color: var(--navy); font-size: 1.48cqw; }
+.foot { display: flex; gap: 1rem; justify-content: space-between; align-items: baseline; margin-top: auto; padding-top: .7cqw; border-top: 1px solid var(--line); font-size: 1.06cqw; color: var(--muted); }
+.foot span:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cover .frame { justify-content: center; }
+.brand { display: flex; align-items: center; gap: .7cqw; color: var(--navy); font: 400 2.15cqw var(--serif); }
+.mark { display: grid; place-items: center; width: 3.2cqw; height: 3.2cqw; border: 1px solid currentColor; border-radius: .3cqw; font-size: 1.42cqw; letter-spacing: -.09em; }
+.cover-main { display: grid; grid-template-columns: 1.04fr 1fr; align-items: center; gap: 4.5cqw; margin: auto 0; }
+.cover .lead { margin-top: 1.2cqw; max-width: 28ch; font-size: 2.2cqw; }
+.cover .kicker { margin-bottom: .85cqw; }
+.cover-panel { padding: 2.3cqw; background: var(--navy); color: #e9eff7; border-radius: .5cqw; }
+.cover-panel article + article { margin-top: 1.45cqw; padding-top: 1.45cqw; border-top: 1px solid #728398; }
+.cover-panel .label { color: #c5d9f1; }
+.cover-panel h3 { color: var(--white); margin: .34cqw 0; font-size: 2.9cqw; }
+.cover-panel p { font-size: 1.48cqw; }
+.example { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 1.3cqw; align-items: center; }
+.example-path { font: 1.42cqw var(--mono); color: var(--navy); }
+.example-path strong { color: var(--rust); }
+.experiments { width: 100%; border-collapse: collapse; background: var(--white); font-size: 1.43cqw; }
+.experiments th, .experiments td { border: 1px solid var(--line); padding: .72cqw 1cqw; text-align: left; vertical-align: top; }
+.experiments th { background: var(--soft); color: var(--navy); }
+.experiments tbody th { width: 30%; font-weight: 680; }
+.experiments td:last-child { width: 22%; }
+.chart { display: grid; gap: .7cqw; padding: 1.05cqw 1.3cqw; background: var(--white); border: 1px solid var(--line); border-radius: .4cqw; }
+.legend { display: flex; gap: 1.1cqw; color: var(--muted); font-size: 1.12cqw; }
+.legend i { display: inline-block; width: .85cqw; height: .65cqw; margin-right: .35cqw; background: #a9b7c9; }
+.legend span + span i { background: var(--blue); }
+.metric { display: grid; grid-template-columns: 1.15fr .93fr 1.2fr; align-items: center; gap: .8cqw; font-size: 1.32cqw; }
+.metric + .metric { padding-top: .64cqw; border-top: 1px solid var(--line); }
+.metric b { color: var(--navy); }
+.metric output { color: var(--navy); text-align: right; white-space: nowrap; font-size: 1.3cqw; font-variant-numeric: tabular-nums; }
+.bars { display: grid; gap: .23cqw; }
+.bars i { display: block; width: 100%; height: .45cqw; background: #a9b7c9; border-radius: 2px; }
+.bars i + i { width: var(--after); background: var(--blue); }
+.toolbar { min-height: 3.1rem; width: min(calc(100% - 2rem), 1360px); margin: 0 auto; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: .45rem; color: var(--muted); }
+.toolbar button { font: inherit; font-size: .82rem; background: var(--white); color: var(--navy); padding: .3rem .65rem; border: 1px solid #b7c0cb; border-radius: 4px; cursor: pointer; }
+.toolbar button:disabled { opacity: .5; cursor: default; }
+.toolbar button:focus-visible { outline: 2px solid var(--rust); outline-offset: 2px; }
+.toolbar output { min-width: 3.65rem; text-align: center; font-variant-numeric: tabular-nums; }
+.notes { max-width: 48rem; margin: .25rem auto 1rem; padding: .85rem 1.1rem; border-left: 3px solid var(--rust); background: var(--white); }
+.notes h2 { font-size: 1.3rem; }
+.notes p { margin-top: .35rem; }
+@media screen {
+  .slide:not(.current) { display: none; }
+}
+@media (max-width: 650px) {
+  .stage { width: 100%; margin-top: 0; }
+  .slide { aspect-ratio: auto; }
+  .frame { min-height: 92cqw; gap: 2.3cqw; font-size: max(12px, 2.7cqw); }
+  .cover .frame { min-height: 64cqw; }
+  .lead { font-size: max(12px, 2.85cqw); }
+  .cols, .cols.three { grid-template-columns: 1fr; }
+  .card h3, .cover-panel h3 { font-size: max(15px, 3.6cqw); }
+  .compact, .callout, .cover-panel p, .experiments, .metric, .metric output { font-size: max(11px, 2.45cqw); }
+  .label, .kicker, .foot, .legend, .example-path, .step span { font-size: max(9px, 1.85cqw); }
+  .step strong { font-size: max(10px, 2.15cqw); }
+  .metric { grid-template-columns: 1.15fr .6fr 1fr; }
+  .notes { margin-inline: .6rem; }
+}
+@page { size: 13.3333in 7.5in; margin: 0; }
+@media print {
+  html, body { margin: 0; padding: 0; background: var(--paper); print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .stage { width: 100%; margin: 0; }
+  .slide { display: block; width: 100%; height: 7.5in; aspect-ratio: auto; break-inside: avoid; break-after: page; box-shadow: none; }
+  .slide:last-child { break-after: auto; }
+  .toolbar, .notes { display: none !important; }
+}
+</style>
+</head>
+<body>
+<main class="stage" aria-label="Grand Charter presentation">
+
+<section class="slide current cover" id="slide-1" aria-labelledby="title-1">
+  <div class="frame">
+    <div class="brand"><span class="mark" aria-hidden="true">GC</span>Grand Charter</div>
+    <div class="cover-main">
+      <div>
+        <p class="kicker">Software engineering take-home</p>
+        <h1 id="title-1">Grand<br>Charter</h1>
+        <p class="lead">Exploring PostgreSQL schemas and building a file workspace that stays responsive under load.</p>
+      </div>
+      <div class="cover-panel">
+        <article><span class="label">Part 1</span><h3>Schema Explorer</h3><p>Inspect a database, follow relationships, and preview SQL.</p></article>
+        <article><span class="label">Part 2</span><h3>File Workspace</h3><p>Upload, organize, share, and search files.</p></article>
+      </div>
+    </div>
+    <footer class="foot"><span>Architecture, authorization, and performance</span><span>01 / 08</span></footer>
+  </div>
+  <template><p>Open with the two workflows. Part 1 connects to somebody’s existing database and helps them understand it. Part 2 owns its own data model and has to keep browsing responsive while uploads and background work are running.</p></template>
+</section>
+
+<section class="slide" id="slide-2" aria-labelledby="title-2">
+  <div class="frame">
+    <p class="kicker">Part 1 · Architecture</p>
+    <h2 id="title-2">Load the schema first</h2>
+    <p class="lead">The catalog is PostgreSQL’s record of tables, columns, keys, and other definitions.</p>
+    <div class="flow" aria-label="Schema request flow">
+      <div class="step"><strong>React browser</strong><span>Browse, compare, and review</span></div><span class="arrow" aria-hidden="true">→</span>
+      <div class="step"><strong>Local Flask service</strong><span>45-second catalog cache</span></div><span class="arrow" aria-hidden="true">→</span>
+      <div class="step"><strong>Source PostgreSQL</strong><span>One main query for the structure</span></div>
+    </div>
+    <div class="cols three">
+      <article class="card compact"><h3>Reuse the capture</h3><p>Twenty overlapping requests shared one catalog read. Refresh requests a fresh capture.</p></article>
+      <article class="card compact"><h3>Inspect on demand</h3><p>Sample JSON shapes or check possible joins when requested. Page the list and cap the graph.</p></article>
+      <article class="card compact"><h3>Draft, then run</h3><p>Send relevant schema definitions to the AI gateway. Run the reviewed SQL as a separate read-only preview.</p></article>
+    </div>
+    <p class="callout"><strong>JSON interface</strong> · The fields and types observed inside a JSON column, such as an optional list of tags.</p>
+    <footer class="foot"><span>Source · Part 1 README and scalability notes</span><span>02 / 08</span></footer>
+  </div>
+  <template><p>Explain why the first request reads structure only. JSON and relationship evidence can touch table data, so those are separate bounded reads. A snapshot is a saved copy of structure for later comparisons. The app caps active database reads and can optionally reuse catalog connections. Reuse helped the loopback test much more than the simulated delayed connection. The SQL preview has a 10-second statement limit and returns up to 100 rows or 512 KiB of output.</p></template>
+</section>
+
+<section class="slide" id="slide-3" aria-labelledby="title-3">
+  <div class="frame">
+    <p class="kicker">Authorization</p>
+    <h2 id="title-3">Who decides what you can access?</h2>
+    <div class="cols">
+      <article class="card">
+        <span class="label">Part 1</span><h3>PostgreSQL decides</h3>
+        <ul>
+          <li>You supply a PostgreSQL role, the database identity whose permissions apply.</li>
+          <li>The local Explorer uses that role for catalog and data reads. SQL previews run in a read-only transaction.</li>
+          <li>The AI drafts SQL. A separate user action runs the draft.</li>
+        </ul>
+      </article>
+      <article class="card">
+        <span class="label">Part 2</span><h3>The workspace decides</h3>
+        <ul>
+          <li>Members get the closest explicit Read, Write, or Deny rule up the folder tree. No rule means Deny.</li>
+          <li>Guest links are revocable, read-only, and scoped to a file or folder. A folder link can exclude subfolders.</li>
+          <li>Search, previews, and downloads check current access.</li>
+        </ul>
+      </article>
+    </div>
+    <div class="callout example">
+      <div class="example-path">Private / <strong>Brief.docx</strong></div>
+      <p>A member with a direct file share can open <strong>Brief.docx</strong> without seeing its private parent path.</p>
+    </div>
+    <footer class="foot"><span>Source · Part 1 design and Part 2 access model</span><span>03 / 08</span></footer>
+  </div>
+  <template><p>Part 1 is a local single-user tool. For data reads, PostgreSQL applies the role’s grants and row policies. Part 2 owns the policy. A direct file rule wins before the server walks upwards. A move can change inherited access while the same direct share survives because it is attached to the file ID. The server also rechecks destination Write just before publishing an upload.</p></template>
+</section>
+
+<section class="slide" id="slide-4" aria-labelledby="title-4">
+  <div class="frame">
+    <p class="kicker">Part 2 · Architecture</p>
+    <h2 id="title-4">Separate file contents from the tree</h2>
+    <div class="flow" aria-label="File publication flow">
+      <div class="step"><strong>Plan the upload</strong><span>The browser sends names and sizes to Django</span></div><span class="arrow" aria-hidden="true">→</span>
+      <div class="step"><strong>Store the contents</strong><span>Stream bytes to disk or a private bucket</span></div><span class="arrow" aria-hidden="true">→</span>
+      <div class="step"><strong>Publish in PostgreSQL</strong><span>Django records the version, receipt, and search job</span></div>
+    </div>
+    <div class="cols three">
+      <article class="card compact"><h3>Stable file IDs</h3><p>A move changes one parent reference. The cycle check walks up from the destination.</p></article>
+      <article class="card compact"><h3>Short write locks</h3><p>Independent destinations can publish in parallel. Tree and access changes coordinate across the workspace.</p></article>
+      <article class="card compact"><h3>Versioned edits</h3><p>Text saves and Collabora Word edits use the same publication rules. Stale edits return a conflict.</p></article>
+    </div>
+    <p class="callout">A completed upload ID returns its original result on retry, so a lost response can’t create a second copy.</p>
+    <footer class="foot"><span>Source · File Workspace architecture and catalog implementation</span><span>04 / 08</span></footer>
+  </div>
+  <template><p>The diagram shows upload publication. Django also reads database metadata directly for browsing. A file keeps its ID when renamed, moved, or edited. Each new version of its contents has its own storage key. PostgreSQL records the new current revision and its search job together. Discuss the destination lock and workspace lock if asked about permissions changing during publication. The server checks again while publishing.</p></template>
+</section>
+
+<section class="slide" id="slide-5" aria-labelledby="title-5">
+  <div class="frame">
+    <p class="kicker">Part 2 · Query design</p>
+    <h2 id="title-5">Batch access checks, then page</h2>
+    <div class="flow" aria-label="Search request flow">
+      <div class="step"><strong>Find candidates</strong><span>Name, contents, folder, type, and size</span></div><span class="arrow" aria-hidden="true">→</span>
+      <div class="step"><strong>Resolve access in SQL</strong><span>Direct rules first, then check each distinct parent</span></div><span class="arrow" aria-hidden="true">→</span>
+      <div class="step"><strong>Return one page</strong><span>50 results and visible paths</span></div>
+    </div>
+    <div class="cols">
+      <article class="card compact"><h3>Django ORM + raw SQL</h3><p>The <strong>ORM</strong> turns Python filters into SQL. Handwritten recursive SQL walks the folder tree in the database and shares that work across files in the same parent.</p></article>
+      <article class="card compact"><h3>Cursor pagination</h3><p>A signed bookmark lets PostgreSQL seek from the last item. Fetch one extra result to detect a next page without counting every match.</p></article>
+    </div>
+    <p class="callout"><strong>254 → 5 database queries</strong> for one 50-result reader search after batching permissions and visible folder paths.</p>
+    <footer class="foot"><span>Source · Workspace benchmarks and access.py</span><span>05 / 08</span></footer>
+  </div>
+  <template><p>Describe the before state as repeated permission and breadcrumb lookups for results. The current implementation keeps Django querysets for composing candidate filters and uses parameterized recursive SQL for access and ancestry. The benchmark compares repeated lookups with batched lookups. The cursor changes how the database reaches a page. A late folder page visited 100 index entries instead of skipping past 9,100 entries.</p></template>
+</section>
+
+<section class="slide" id="slide-6" aria-labelledby="title-6">
+  <div class="frame">
+    <p class="kicker">Part 2 · Search experiments</p>
+    <h2 id="title-6">Test rare and common terms</h2>
+    <p class="lead">A trigram index looks up three-character sequences for matches inside filenames.</p>
+    <table class="experiments">
+      <thead><tr><th scope="col">Experiment</th><th scope="col">Observed on the local fixture</th><th scope="col">Decision</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Trigram on combined search</th><td>PostgreSQL skipped the candidate index.</td><td>Leave disabled by default.</td></tr>
+        <tr><th scope="row">Split name and content lookups</th><td><code>UNION ALL</code> appends the two result lists. A rare query fell <strong>65 → 17 ms</strong>. A broad one rose <strong>116 ms → 6.6 s</strong>. Separate subqueries gave mixed results.</td><td>Keep the existing combined query.</td></tr>
+        <tr><th scope="row">Trigram on filename-only search</th><td>Rare fragment <strong>5.11 → 1.83 ms</strong>. Broad fragment <strong>37.71 → 38.14 ms</strong>.</td><td>Offer as opt-in.</td></tr>
+      </tbody>
+    </table>
+    <p class="callout"><strong>Shipped</strong> · An ordered B-tree index for filename prefixes and a PostgreSQL GIN index for words inside documents.</p>
+    <footer class="foot"><span>Source · Workspace benchmarks and scoped search measurements</span><span>06 / 08</span></footer>
+  </div>
+  <template><p>Use “paid-invoice.pdf” to illustrate a filename fragment. The prefix index helps when the search begins at the start of the name. An index can find candidates quickly while a broad query still leaves thousands of records to authorize, rank, and return. The attempted split looked good on rare terms and regressed broad searches substantially. The repo records measurements for the local fixture, so characterize them as workload evidence.</p></template>
+</section>
+
+<section class="slide" id="slide-7" aria-labelledby="title-7">
+  <div class="frame">
+    <p class="kicker">Part 2 · Background work</p>
+    <h2 id="title-7">Keep transfers and browsing moving</h2>
+    <div class="cols three">
+      <article class="card compact"><span class="label">Uploads</span><h3>Stream in chunks</h3><p>Use bounded temporary disk space. Optional object storage accepts verified parts directly and can resume by sending missing parts.</p></article>
+      <article class="card compact"><span class="label">Indexing</span><h3>Parse after upload</h3><p>Filenames appear immediately. Workers reuse a database connection and scale from one to four by default.</p></article>
+      <article class="card compact"><span class="label">Downloads</span><h3>Move large ZIPs off request threads</h3><p>Preview can read a slice of a file. A small-file cache serves repeat reads. A separate worker prepares large member ZIPs.</p></article>
+    </div>
+    <div class="flow" aria-label="Indexing workflow">
+      <div class="step"><strong>Publish revision</strong><span>Record a job in PostgreSQL</span></div><span class="arrow" aria-hidden="true">→</span>
+      <div class="step"><strong>Claim &amp; extract</strong><span>Another worker can recover an expired claim</span></div><span class="arrow" aria-hidden="true">→</span>
+      <div class="step"><strong>Make text searchable</strong><span>Save only if the revision is still current</span></div>
+    </div>
+    <footer class="foot"><span>Source · File Workspace architecture and benchmark notes</span><span>07 / 08</span></footer>
+  </div>
+  <template><p>A worker is a separate process for queued work. The usual upload request can finish before Word or PDF extraction. A claim is time-limited and can be recovered after a crash. Reusing the database connection helped the small text workload. Adding workers helped the heavier Word and PDF burst. Large ZIP creation can otherwise occupy a web thread that could serve folder or search requests.</p></template>
+</section>
+
+<section class="slide" id="slide-8" aria-labelledby="title-8">
+  <div class="frame">
+    <p class="kicker">Verification</p>
+    <h2 id="title-8">What the local benchmarks showed</h2>
+    <div class="chart" role="group" aria-label="Before and after latency. Each row uses its own baseline.">
+      <div class="legend"><span><i aria-hidden="true"></i>Before</span><span><i aria-hidden="true"></i>After</span><span>Bars scaled to each row’s baseline</span></div>
+      <div class="metric" style="--after: 6.56%"><b>First folder response</b><div class="bars" aria-hidden="true"><i></i><i></i></div><output>207.35 → 13.61 ms</output></div>
+      <div class="metric" style="--after: 30.28%"><b>Reader search after batching</b><div class="bars" aria-hidden="true"><i></i><i></i></div><output>~862 → 261 ms</output></div>
+      <div class="metric" style="--after: 1.34%"><b>Indexing wait after text upload</b><div class="bars" aria-hidden="true"><i></i><i></i></div><output>89.6 → 1.2 s</output></div>
+      <div class="metric" style="--after: 43.83%"><b>Word and PDF searchable</b><div class="bars" aria-hidden="true"><i></i><i></i></div><output>14.58 → 6.39 s</output></div>
+      <div class="metric" style="--after: 1.22%"><b>Folder browsing during ZIP build</b><div class="bars" aria-hidden="true"><i></i><i></i></div><output>3,199 → 39 ms</output></div>
+    </div>
+    <div class="cols">
+      <article class="card compact"><h3>Part 1 under load</h3><p>Twenty overlapping catalog requests shared one capture. Refresh picked up a database definition change.</p></article>
+      <article class="card compact"><h3>Correctness under load</h3><p>PostgreSQL checks covered independent writes, changed permissions between pages, and stale file revisions.</p></article>
+    </div>
+    <footer class="foot"><span>Local synthetic workloads · ZIP test used one web thread</span><span>08 / 08</span></footer>
+  </div>
+  <template><p>These are separate workloads. The folder and search tests used a 10,000-file corpus. The text queue test followed 10,000 uploads and compared one original worker against one reusing its connection. The Word and PDF test used 120 files and compared fixed and automatic capacity. The ZIP result measures browsing during preparation, with one web thread to isolate contention. Close with what you would measure next on a representative deployment corpus, especially broad search terms and document parsing costs.</p></template>
+</section>
+
+</main>
+<nav class="toolbar" aria-label="Presentation controls">
+  <button type="button" id="previous">← Previous</button>
+  <output id="position" aria-live="polite">1 / 8</output>
+  <button type="button" id="next">Next →</button>
+  <button type="button" id="speaker" aria-expanded="false" aria-controls="notes">Speaker notes</button>
+  <button type="button" id="full">Full screen</button>
+  <button type="button" id="print">Print slides</button>
+</nav>
+<aside id="notes" class="notes" hidden aria-label="Speaker notes">
+  <h2>Speaker notes</h2>
+  <div id="speaker-copy"></div>
+</aside>
+<script>
+const slides = [...document.querySelectorAll('.slide')];
+const previous = document.querySelector('#previous');
+const next = document.querySelector('#next');
+const position = document.querySelector('#position');
+const notes = document.querySelector('#notes');
+const speaker = document.querySelector('#speaker');
+const copy = document.querySelector('#speaker-copy');
+const full = document.querySelector('#full');
+let current = 0;
+
+function show(index) {
+  current = Math.min(slides.length - 1, Math.max(0, index));
+  for (const [number, slide] of slides.entries()) {
+    slide.classList.toggle('current', number === current);
+  }
+  previous.disabled = current === 0;
+  next.disabled = current === slides.length - 1;
+  position.value = (current + 1) + ' / ' + slides.length;
+  copy.replaceChildren(slides[current].querySelector('template').content.cloneNode(true));
+  if (location.hash !== '#' + slides[current].id) {
+    try { history.replaceState(null, '', '#' + slides[current].id); } catch {}
+  }
+}
+
+function syncHash() {
+  const index = slides.findIndex(slide => '#' + slide.id === location.hash);
+  show(index < 0 ? 0 : index);
+}
+
+previous.addEventListener('click', () => show(current - 1));
+next.addEventListener('click', () => show(current + 1));
+speaker.addEventListener('click', () => {
+  notes.hidden = !notes.hidden;
+  speaker.setAttribute('aria-expanded', String(!notes.hidden));
+});
+full.addEventListener('click', async () => {
+  if (document.fullscreenElement) await document.exitFullscreen();
+  else if (document.fullscreenEnabled) await document.documentElement.requestFullscreen();
+});
+document.addEventListener('fullscreenchange', () => {
+  full.textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
+});
+document.querySelector('#print').addEventListener('click', () => window.print());
+window.addEventListener('hashchange', syncHash);
+document.addEventListener('keydown', event => {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const commands = { ArrowLeft: current - 1, PageUp: current - 1, ArrowRight: current + 1, PageDown: current + 1, Home: 0, End: slides.length - 1 };
+  if (!Object.hasOwn(commands, event.key)) return;
+  event.preventDefault();
+  show(commands[event.key]);
+});
+syncHash();
+</script>
+</body>
+</html>
