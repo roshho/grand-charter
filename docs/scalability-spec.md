@@ -98,7 +98,7 @@ The Docker Compose configuration validated. Native PostgreSQL 16.16 and 17.12 su
 
 ### Connection reuse
 
-`node test/connection.bench.js` ran 15 transactions per mode on the PostgreSQL 16.16 fixture. It compared the same scalar read through the normal transaction wrapper.
+The original Node benchmark ran 15 transactions per mode on the PostgreSQL 16.16 fixture. It compared the same scalar read through the normal transaction wrapper. The current Python benchmark runs with `.venv/bin/python -m test.connection_bench` from `part1`.
 
 | Mock network | Fresh connection median | Reused connection median |
 | --- | ---: | ---: |

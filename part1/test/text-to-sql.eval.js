@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
-import { extractSchema } from '../backend/catalog/extract.js';
-import { runSelect } from '../backend/query/execute.js';
-import { generateSql } from '../backend/query/translate.js';
+import { startExplorer, stopExplorer } from './explorer-server.js';
 import { schemaContext } from '../frontend/query-context.js';
 
 const connection = `postgres://explorer:explorer_fixture_password@127.0.0.1:${process.env.SCHEMA_EXPLORER_FIXTURE_PORT ?? 55432}/schema_explorer_test`;
@@ -88,38 +86,53 @@ const cases = [
   }
 ];
 
-const { snapshot } = await extractSchema(connection);
-const orderedRows = rows => rows.map(row => JSON.stringify(row)).sort();
-let failures = 0;
-for (const test of cases) {
-  try {
-    const metadata = schemaContext(snapshot, test.schema, test.question);
-    for (const table of test.tables ?? []) {
-      assert.ok(metadata.relations.some(relation => relation.startsWith(`${table} (`)), `Missing ${table}`);
-    }
-    if (test.enum) assert.ok(metadata.enums.some(([name]) => name === test.enum), `Missing ${test.enum}`);
-    if (test.key) assert.ok(metadata.foreignKeys.some(key => key.includes(test.key)), 'Missing composite key');
-
-    if (test.rows) {
-      const reference = await runSelect(connection, test.reference);
-      assert.deepEqual(orderedRows(reference.rows), orderedRows(test.rows));
-    }
-    if (live) {
-      const draft = await generateSql(test.question, metadata);
-      if (test.clarification) {
-        assert.equal(draft.sql.trim(), '', 'Expected a clarification or missing-data response');
-        assert.ok(draft.note.trim(), 'Expected an explanation');
-      } else {
-        const result = await runSelect(connection, draft.sql);
-        assert.equal(result.limited, false, 'Results exceed the preview limit');
-        assert.deepEqual(orderedRows(result.rows), orderedRows(test.rows));
-      }
-    }
-    console.log(`PASS ${test.question}`);
-  } catch (error) {
-    failures++;
-    console.error(`FAIL ${test.question} — ${error.message}`);
+const explorer = startExplorer();
+try {
+  const origin = await explorer.origin;
+  async function post(route, body) {
+    const response = await fetch(`${origin}/api/${route}`, {
+      method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error);
+    return result;
   }
+
+  const { snapshot } = await post('schema', { connection, includeInterfaces: false });
+  const orderedRows = rows => rows.map(row => JSON.stringify(row)).sort();
+  let failures = 0;
+  for (const test of cases) {
+    try {
+      const metadata = schemaContext(snapshot, test.schema, test.question);
+      for (const table of test.tables ?? []) {
+        assert.ok(metadata.relations.some(relation => relation.startsWith(`${table} (`)), `Missing ${table}`);
+      }
+      if (test.enum) assert.ok(metadata.enums.some(([name]) => name === test.enum), `Missing ${test.enum}`);
+      if (test.key) assert.ok(metadata.foreignKeys.some(key => key.includes(test.key)), 'Missing composite key');
+
+      if (test.rows) {
+        const reference = await post('query', { connection, sql: test.reference });
+        assert.deepEqual(orderedRows(reference.rows), orderedRows(test.rows));
+      }
+      if (live) {
+        const draft = await post('generate', { question: test.question, metadata });
+        if (test.clarification) {
+          assert.equal(draft.sql.trim(), '', 'Expected a clarification or missing-data response');
+          assert.ok(draft.note.trim(), 'Expected an explanation');
+        } else {
+          const result = await post('query', { connection, sql: draft.sql });
+          assert.equal(result.limited, false, 'Results exceed the preview limit');
+          assert.deepEqual(orderedRows(result.rows), orderedRows(test.rows));
+        }
+      }
+      console.log(`PASS ${test.question}`);
+    } catch (error) {
+      failures++;
+      console.error(`FAIL ${test.question} — ${error.message}`);
+    }
+  }
+  console.log(`${cases.length - failures}/${cases.length} ${live ? 'live model' : 'offline fixture and context'} cases passed.`);
+  process.exitCode = failures ? 1 : 0;
+} finally {
+  await stopExplorer(explorer.server);
 }
-console.log(`${cases.length - failures}/${cases.length} ${live ? 'live model' : 'offline fixture and context'} cases passed.`);
-process.exitCode = failures ? 1 : 0;

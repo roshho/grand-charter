@@ -2,15 +2,17 @@
 
 ## Start the explorer
 
-Install Node.js **22.9 or newer** and npm. Use a PostgreSQL **14 or newer** server you can reach, or start the sample database below.
+Install Python **3.12–3.14** with `venv` support and Node.js **22.12 or newer** with npm. Use a PostgreSQL **14 or newer** server you can reach, or start the sample database below. Flask and psycopg handle API requests. Vite builds the React frontend, and the Python process serves the build and API on the same local address.
 
 From the repository root, run `make setup` once and then `make explorer`. To set up and run just the explorer directly, use these commands and leave the process running.
 
 ```sh
 cd part1
-node --version
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
 npm ci
-npm start
+npm run build
+.venv/bin/python -m backend.server
 ```
 
 Open [Schema Explorer](http://127.0.0.1:4173), paste a PostgreSQL connection URL, and select **Analyze schema**. Use a read-only role. The supplied staging URL initially opens `postgres`. Select **tuliplaw** in the database picker to explore the populated database.
@@ -52,7 +54,7 @@ The explorer listens on loopback and keeps the connection URL in memory for the 
 - Browse tables, views, columns, foreign keys, indexes, enums, sequences, routines, triggers, and row security policies. **Download JSON** exports the selected database. **Compare** lists changes against an earlier export.
 - **Schema review** reports enum types with matching labels or no recorded dependents, enum labels that differ only by case or spacing, matching ordinary B-tree indexes, and invalid indexes. The JSON export includes the findings and suggested actions. Check application queries and business meanings before planning a migration.
 - **Interfaces** samples JSON and JSONB shapes on demand. Select a schema or choose a relation first to sample that selection. Each sample reads up to 25 rows per eligible relation and skips values over 16 KiB. Downloading or saving a snapshot requests full-database sampling and records its time and coverage. Declared application interfaces require the application’s source code.
-- **Relations** shows up to 100 matches per page. **Relationship graph** shows incoming and outgoing foreign keys, including ordered column pairs and validation status. Use **Schema overview** and its search to explore schemas beyond the 500-node and 1,000-edge drawing limits.
+- **Relations** shows up to 12 matches per page. **Relationship graph** shows incoming and outgoing foreign keys, including ordered column pairs and validation status. Use **Schema overview** and its search to explore schemas beyond the 500-node and 1,000-edge drawing limits.
 - **Check rows and cardinality** in the focused graph counts up to 250 rows visible to the connected role for the selected table and its direct neighbors. It distinguishes foreign keys with an enforced unique source key from keys that allow repeated children. **Also references** shows where a child connects to another parent. The check returns aggregate counts and key definitions.
 - **Compare snapshots** can save a capture in the current browser for the combination of database host, port, database, and role. Use **Refresh schema** to get a new capture, then select an earlier saved snapshot or upload an export. Diffs show recorded view dependencies, enum columns, and referencing foreign keys when available. Saved snapshots include catalog metadata and stay in that browser.
 - **Suggest joins** checks plausible single-column joins using up to 250 source rows per candidate. Approvals and dismissals are kept in the browser for the connected host, database, and role while the reviewed columns and target unique index definitions still match. The export includes the review under `suggestedRelationships`.
@@ -61,7 +63,7 @@ The explorer listens on loopback and keeps the connection URL in memory for the 
 
 SQL drafts can use approved joins between tables in the selected context. The draft shows the approved joins it cites. Editing the SQL clears those draft citations.
 
-Set `AI_GATEWAY_API_KEY` as shown above and restart the explorer. The AI SDK sends the question and relevant table, column, foreign-key, and enum metadata to AI Gateway. In large catalogs, mention a table or column name to help the explorer select relevant tables and their join neighbors. If a name is ambiguous, qualify it with the schema. Review or edit the draft before running it. The explorer executes it in a read-only transaction with a 10-second statement timeout and a 100-row preview. [Create an AI Gateway API key](https://vercel.com/docs/ai-gateway/getting-started#create-an-api-key)
+Set `AI_GATEWAY_API_KEY` as shown above and restart the explorer. The Python backend sends the question and relevant table, column, foreign-key, and enum metadata to AI Gateway. In large catalogs, mention a table or column name to help the explorer select relevant tables and their join neighbors. If a name is ambiguous, qualify it with the schema. Review or edit the draft before running it. The explorer executes it in a read-only transaction with a 10-second statement timeout and a 100-row preview. [Create an AI Gateway API key](https://vercel.com/docs/ai-gateway/getting-started#create-an-api-key)
 
 ```dotenv
 AI_GATEWAY_API_KEY=your_vercel_ai_gateway_key
@@ -69,7 +71,7 @@ AI_GATEWAY_API_KEY=your_vercel_ai_gateway_key
 
 ## Run the tests
 
-Run these commands from `part1` after `npm ci`. Unit tests run on their own.
+Run these commands from `part1` after installing the Python and npm dependencies. Unit tests use Python's `unittest` and Node's test runner.
 
 ```sh
 npm test
@@ -98,7 +100,7 @@ The integration suite checks extraction, read-only query limits, and join eviden
 
 The explorer can reuse a structural capture of the same connection for 45 seconds. **Refresh schema** requests a fresh capture. The server allows eight concurrent PostgreSQL reads and up to four for one host and port. Saturated clients receive a retry hint. SQL previews contain up to 100 rows within a 512 KiB response budget.
 
-Optional connection reuse retains up to eight idle catalog connections across identities. It closes idle connections after 10 seconds and retires each connection after 30 seconds. SQL previews and interface sampling use fresh sessions. Benchmark a running fixture with `node test/connection.bench.js`. Set `EXPLORER_BENCHMARK_URL` for another reachable database or `EXPLORER_BENCHMARK_ONE_WAY_MS` to add transport delay to the loopback fixture.
+Optional connection reuse retains up to eight idle catalog connections across identities. It closes idle connections after 10 seconds and retires each connection after 30 seconds. SQL previews and interface sampling use fresh sessions. Benchmark a running fixture with `.venv/bin/python -m test.connection_bench`. Set `EXPLORER_BENCHMARK_URL` for another reachable database or `EXPLORER_BENCHMARK_ONE_WAY_MS` to add transport delay to the loopback fixture.
 
 Stop the explorer with **Ctrl+C**. To remove the disposable fixture, run the following command. PostgreSQL fixture data is recreated on the next start.
 
@@ -110,12 +112,13 @@ docker compose -f test/compose.yaml down
 
 | Location | Responsibility |
 | --- | --- |
-| `frontend/app.js` | Connection flow, shared snapshot state, navigation, and JSON export and comparison |
-| `frontend/catalog-panels.js` | Relation, foreign-key, object, interface, and review panels |
-| `frontend/query-panel.js` | SQL drafting, execution, and result display |
-| `frontend/relationship-graph.js` | Relationship diagram and join-suggestion review |
+| `frontend/app.jsx` | Connection flow, shared snapshot state, navigation, and JSON export and comparison |
+| `frontend/catalog-panels.jsx` and `frontend/foreign-key-panel.jsx` | Relation, foreign-key, object, interface, and review panels |
+| `frontend/query-panel.jsx` | SQL drafting, execution, and result display |
+| `frontend/relationship-graph.jsx` | Relationship diagram and join-suggestion review |
 | `backend/catalog/` | Catalog queries, JSON shape inference, schema review, and join evidence |
-| `backend/query/` | SQL drafting and read-only query execution |
+| `backend/query/` and `backend/gateway.py` | Read-only query execution, SQL drafting, and catalog explanations |
+| `backend/server.py` | HTTP routes, local request checks, and serving the React build |
 | `test/` | Unit, integration, and browser tests and the sample PostgreSQL fixture |
 
 See the [design notes](docs/design.md) and [relationship graph spec](.scratch/relationship-graph/spec.md) for more detail.
