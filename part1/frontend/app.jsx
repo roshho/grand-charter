@@ -11,7 +11,7 @@ import { RelationshipGraph, useJoinSuggestions } from './relationship-graph.jsx'
 import { TableCleanup } from './table-cleanup.jsx';
 import { datasourceKey } from './snapshot-history.js';
 import { loadJoinReviews } from './join-reviews.js';
-import { count, Status } from './ui.jsx';
+import { count } from './ui.jsx';
 import './style.css';
 
 const tabs = [
@@ -19,6 +19,26 @@ const tabs = [
   ['objects', 'Types & objects'], ['interfaces', 'Interfaces'], ['review', 'Schema review'], ['cleanup', 'Table cleanup'],
   ['ai', 'AI guide'], ['query', 'Text to SQL'], ['compare', 'Compare']
 ];
+
+function SchemaExample() {
+  return <figure className="schema-example" aria-labelledby="schema-example-title">
+    <figcaption id="schema-example-title">Example relationship</figcaption>
+    <div className="example-diagram">
+      <div className="example-table">
+        <strong>organizations</strong>
+        <div><code>id</code><span>PK</span></div>
+        <div><code>name</code></div>
+      </div>
+      <span className="example-line" aria-hidden="true"></span>
+      <div className="example-table">
+        <strong>projects</strong>
+        <div><code>organization_id</code><span>FK</span></div>
+        <div><code>id</code><span>PK</span></div>
+      </div>
+    </div>
+    <p><code>projects.organization_id</code> references <code>organizations.id</code>.</p>
+  </figure>;
+}
 
 const decisionStorageKey = connection => `schema-explorer:cleanup:${datasourceKey(connection)}`;
 
@@ -37,7 +57,10 @@ function App() {
   const [status, setStatus] = useState(null);
   const [loading, setLoading] = useState(false);
   const [capture, setCapture] = useState(null);
+  const [showConnection, setShowConnection] = useState(true);
   const current = useRef(null);
+  const databaseTitle = useRef(null);
+  const focusOnConnect = useRef(false);
   const [tab, setTab] = useState('relations');
   const [model, setModel] = useState('loading');
 
@@ -48,7 +71,13 @@ function App() {
     }).then(({ textToSql }) => setModel(textToSql ? 'ready' : 'unavailable')).catch(() => setModel('error'));
   }, []);
 
-  async function analyze(connection, refresh = false) {
+  useEffect(() => {
+    if (!focusOnConnect.current) return;
+    focusOnConnect.current = false;
+    databaseTitle.current?.focus({ preventScroll: true });
+  }, [capture]);
+
+  async function analyze(connection, { refresh = false, focusTitle = false } = {}) {
     if (loading) return;
     setLoading(true);
     setStatus({ message: 'Reading the PostgreSQL catalog…' });
@@ -56,10 +85,12 @@ function App() {
       const result = await post('schema', { connection, includeInterfaces: false, refresh });
       const next = { ...result, connection, id: (current.current?.id ?? 0) + 1 };
       current.current = next;
+      focusOnConnect.current = focusTitle;
       setCapture(next);
+      setShowConnection(false);
       setUrl('');
       setShowSecret(false);
-      setStatus({ message: `Connected to ${result.snapshot.database}` });
+      setStatus({ message: refresh ? 'Schema refreshed' : 'Connected' });
     } catch (error) {
       setStatus({ message: error.message, error: true });
     } finally {
@@ -69,35 +100,52 @@ function App() {
 
   return <>
     <header className="masthead"><div className="masthead-inner">
-      <span className="brand-mark" aria-hidden="true"></span><span className="brand">Grand Charter</span>
-      <span className="platform">PostgreSQL</span>
+      <span className="brand-mark" aria-hidden="true">GC</span><span className="brand">Grand Charter</span>
+      {capture ? <>
+        <h1 className="product-name">Schema Explorer</h1>
+        <button type="button" className="connection-toggle" aria-controls="connection-card" aria-expanded={showConnection}
+          disabled={loading} onClick={() => {
+            if (showConnection) setShowSecret(false);
+            setShowConnection(!showConnection);
+          }}>{showConnection ? 'Close connection form' : 'Change connection'}</button>
+      </> : <span className="platform">PostgreSQL</span>}
     </div></header>
     <main>
-      <section className="connection-card" aria-labelledby="connection-title">
+      <div className={showConnection ? `connection-card${capture ? ' connection-compact' : ''}` : undefined}>
         <div className="connection-copy">
-          <h1 id="connection-title">Schema Explorer</h1>
-          <p>Connect to PostgreSQL to browse tables, trace relationships, and review your schema.</p>
+          <section id="connection-card" aria-labelledby="connection-title" hidden={!showConnection}>
+            {capture ? <h2 id="connection-title">Change connection</h2> : <>
+              <h1 id="connection-title">Schema Explorer</h1>
+              <p>Browse your PostgreSQL catalog, follow foreign keys, and compare changes over time.</p>
+            </>}
+            {showConnection && <form id="connection-form" method="post" autoComplete="off" onSubmit={event => {
+              event.preventDefault();
+              const connection = url.trim();
+              if (connection) analyze(connection, { focusTitle: true });
+              else setStatus({ message: 'Enter a PostgreSQL connection URL.', error: true });
+            }}>
+              <label htmlFor="connection">Connection URL</label>
+              <div className="secret-field">
+                <input id="connection" type={showSecret ? 'text' : 'password'} spellCheck={false} required
+                  autoFocus={Boolean(capture)} autoCapitalize="none" aria-describedby="connection-hint"
+                  placeholder="postgres://user:password@host/db" value={url} onChange={event => setUrl(event.target.value)}/>
+                <button id="secret-toggle" type="button" className="text-button" aria-controls="connection"
+                  aria-label={showSecret ? 'Hide connection URL' : 'Show connection URL'}
+                  onClick={() => setShowSecret(!showSecret)}>{showSecret ? 'Hide' : 'Show'}</button>
+              </div>
+              <p id="connection-hint" className="muted">Use a read-only database role.</p>
+              <button id="connect" className="primary" type="submit" disabled={loading}>
+                {loading ? 'Reading schema…' : 'Analyze schema'} <span aria-hidden="true">↗</span>
+              </button>
+            </form>}
+          </section>
+          <p id="connection-status" className={`status${status?.error ? ' error' : ''}`}
+            data-connected={Boolean(capture && !loading && !status?.error)} role="status">{status?.message}</p>
         </div>
-        <form id="connection-form" method="post" autoComplete="off" onSubmit={event => {
-          event.preventDefault();
-          analyze(url.trim());
-        }}>
-          <label htmlFor="connection">Connection URL</label>
-          <div className="connection-fields">
-            <div className="secret-field">
-              <input id="connection" type={showSecret ? 'text' : 'password'} spellCheck={false} required
-                autoCapitalize="none" placeholder="postgres://user:password@host:5432/database"
-                value={url} onChange={event => setUrl(event.target.value)}/>
-              <button id="secret-toggle" type="button" className="text-button" aria-pressed={showSecret}
-                onClick={() => setShowSecret(!showSecret)}>{showSecret ? 'Hide' : 'Show'}</button>
-            </div>
-            <button id="connect" className="primary" type="submit" disabled={loading}>Analyze schema</button>
-          </div>
-          <Status id="connection-status" message={status?.message} error={status?.error}/>
-        </form>
-      </section>
+        {!capture && <SchemaExample/>}
+      </div>
       {capture && <Workspace key={capture.id} capture={capture} model={model} tab={tab} setTab={setTab}
-        loading={loading} analyze={analyze} setStatus={setStatus} isCurrent={() => current.current === capture}/>}
+        titleRef={databaseTitle} loading={loading} analyze={analyze} setStatus={setStatus} isCurrent={() => current.current === capture}/>}
     </main>
   </>;
 }
@@ -163,7 +211,7 @@ function useInterfaceSampling(connection, snapshot) {
   return { sample, sampleAll, scoped, sampleScope, busy, status };
 }
 
-function Workspace({ capture: { snapshot, connection, databases }, model, tab, setTab, loading, analyze, setStatus, isCurrent }) {
+function Workspace({ capture: { snapshot, connection, databases }, model, tab, setTab, titleRef, loading, analyze, setStatus, isCurrent }) {
   const [schema, setSchema] = useState('');
   const [selection, setSelection] = useState(null);
   const [pageNumber, setPageNumber] = useState(null);
@@ -199,10 +247,10 @@ function Workspace({ capture: { snapshot, connection, databases }, model, tab, s
     setTab(next);
   }
 
-  function selectRelation(id) {
+  function selectRelation(id, focusDetail = false) {
     setSelection(id);
     setPageNumber(null);
-    setFocusRequest(null);
+    setFocusRequest(focusDetail ? {} : null);
   }
 
   function scopeTo(object) {
@@ -277,7 +325,7 @@ function Workspace({ capture: { snapshot, connection, databases }, model, tab, s
   return <section id="workspace" aria-label="Database explorer">
     <div className="workspace-heading">
       <div>
-        <h2 id="database-title">{snapshot.database}</h2>
+        <h2 id="database-title" tabIndex={-1} ref={titleRef}>{snapshot.database}</h2>
         <p id="database-summary" className="muted">{[
           count(snapshot.schemas.length, 'schema'), count(snapshot.relations.length, 'relation'),
           sampling.sample && count(sampling.sample.interfaces.length, 'observed interface')
@@ -291,8 +339,8 @@ function Workspace({ capture: { snapshot, connection, databases }, model, tab, s
             url.pathname = `/${encodeURIComponent(event.target.value)}`;
             analyze(url.href);
           }}>{databases.map(name => <option key={name}>{name}</option>)}</select>
-        <button type="button" id="refresh-schema" disabled={loading} onClick={() => analyze(connection, true)}>Refresh schema</button>
-        <button type="button" id="download" className="primary" disabled={downloading} onClick={download}>Download JSON</button>
+        <button type="button" id="refresh-schema" disabled={loading} onClick={() => analyze(connection, { refresh: true })}><span aria-hidden="true">↻</span> Refresh schema</button>
+        <button type="button" id="download" className="primary" disabled={downloading} onClick={download}>{downloading ? 'Preparing JSON…' : 'Download JSON'}</button>
       </div>
     </div>
     <p id="empty-database" className="callout" hidden={Boolean(snapshot.relations.length)}>{databases.length > 1
@@ -301,14 +349,24 @@ function Workspace({ capture: { snapshot, connection, databases }, model, tab, s
     <div className="tool-strip">
       <nav id="tabs" aria-label="Schema explorer sections">{tabs.map(([id, label]) =>
         <button key={id} type="button" data-tab={id} aria-pressed={tab === id} onClick={() => navigate(id)}>{label}</button>)}</nav>
-      <label htmlFor="schema-filter" className="sr-only">Filter by schema</label>
-      <select id="schema-filter" value={schema} onChange={event => {
-        setSchema(event.target.value);
-        setPageNumber(null);
-        setFocusRequest(null);
-      }}>
-        <option value="">All schemas</option>{snapshot.schemas.map(name => <option key={name}>{name}</option>)}
-      </select>
+      <div className="scope-controls">
+        <div className="section-picker">
+          <label htmlFor="section-picker">View</label>
+          <select id="section-picker" value={tab} onChange={event => navigate(event.target.value)}>
+            {tabs.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select>
+        </div>
+        <div className="schema-scope">
+          <label htmlFor="schema-filter">Schema</label>
+          <select id="schema-filter" value={schema} onChange={event => {
+            setSchema(event.target.value);
+            setPageNumber(null);
+            setFocusRequest(null);
+          }}>
+            <option value="">All schemas</option>{snapshot.schemas.map(name => <option key={name}>{name}</option>)}
+          </select>
+        </div>
+      </div>
     </div>
     {tab === 'relations' && <Relations page={page} setPage={number => { setPageNumber(number); setFocusRequest(null); }}
       search={search} setSearch={value => { setSearch(value); setPageNumber(null); setFocusRequest(null); }}
@@ -317,7 +375,7 @@ function Workspace({ capture: { snapshot, connection, databases }, model, tab, s
       openGraph={item => { selectRelation(relationKey(item)); setGraphRequest({}); setTab('graph'); }}
       explain={item => { selectRelation(relationKey(item)); setAiRequest({}); setTab('ai'); }}
       interpretation={interpretations.get(selected)} joins={joins} schema={schema} focus={focusRequest}/>}
-    <ForeignKeyPanel key={schema} active={tab === 'relationships'} catalog={catalog} schema={schema} openRelation={openRelation}/>
+    <ForeignKeyPanel key={`foreign-keys:${schema}`} active={tab === 'relationships'} catalog={catalog} schema={schema} openRelation={openRelation}/>
     <RelationshipGraph active={tab === 'graph'} connection={connection} snapshot={snapshot} relations={catalog.relations} keys={catalog.keys}
       scope={schema} selected={selected} onFocus={selectRelation} joins={joins} focusRequest={graphRequest}/>
     {tab === 'objects' && <Objects snapshot={snapshot} schema={schema} focus={focusRequest}/>}

@@ -1,10 +1,12 @@
-<form class="folder-search panel" method="get" action="{% url 'workspace' %}" role="search">
+<form class="folder-search" method="get" action="{% url 'workspace' %}" role="search">
   {% if shared %}<input type="hidden" name="shared" value="1">
   {% elif folder.parent_id %}<input type="hidden" name="folder" value="{{ folder.id }}">{% endif %}
   <input type="hidden" name="search" value="1">
   <div class="search-bar">
-    <label class="sr-only" for="workspace-q">Search files and folders</label>
-    <input id="workspace-q" type="search" name="q" value="{{ search_form.q.value|default_if_none:'' }}" maxlength="256" placeholder="Search folders, files, and document text">
+    <div class="search-field">
+      <label class="sr-only" for="workspace-q">Search files and folders</label>
+      <input id="workspace-q" type="search" name="q" value="{{ search_form.q.value|default_if_none:'' }}" maxlength="256" placeholder="Search files and document text">
+    </div>
     {% if folder.parent_id %}
     <label class="sr-only" for="search-scope">Search in</label>
     <select id="search-scope" name="search_scope">
@@ -12,7 +14,7 @@
       <option value="all"{% if request.GET.search_scope == 'all' %} selected{% endif %}>All files</option>
     </select>
     {% endif %}
-    <button class="primary" type="submit">Search</button>
+    <button type="submit">Search</button>
     {% if search_form %}
       <a class="button" href="{% url 'workspace' %}{% if shared %}?shared=1{% elif folder.parent_id %}?folder={{ folder.id }}{% endif %}">Clear</a>
     {% endif %}

@@ -119,6 +119,8 @@ function bindDownloader(control) {
   const button = control.querySelector("[data-download-selected]");
   const status = control.querySelector("[data-download-status]");
   const selectAll = control.querySelector("[data-select-all]");
+  const summary = control.querySelector("[data-selection-summary]");
+  const clear = control.querySelector("[data-clear-selection]");
   const initialLabel = button.textContent;
   const completed = new Set();
   let selection = {ids: [], plan: null};
@@ -126,15 +128,21 @@ function bindDownloader(control) {
 
   function updateButton() {
     button.disabled = busy || !selection.plan;
+    if (clear) clear.disabled = busy;
   }
 
   async function updateSelection() {
     const inputs = [...control.querySelectorAll('input[name="download-item"]')];
     const ids = inputs.filter(input => input.checked).map(input => input.value);
     if (selectAll) {
+      selectAll.disabled = inputs.length === 0;
       selectAll.checked = inputs.length > 0 && ids.length === inputs.length;
       selectAll.indeterminate = ids.length > 0 && !selectAll.checked;
     }
+    if (summary) {
+      summary.textContent = ids.length ? `${ids.length} selected` : `${inputs.length} ${inputs.length === 1 ? "item" : "items"} on this page`;
+    }
+    if (clear) clear.hidden = ids.length === 0;
     const pending = {ids, plan: null};
     selection = pending;
     completed.clear();
@@ -157,6 +165,11 @@ function bindDownloader(control) {
       for (const input of control.querySelectorAll('input[name="download-item"]')) input.checked = selectAll.checked;
       updateSelection();
     } else if (event.target.matches('input[name="download-item"]')) updateSelection();
+  });
+  clear?.addEventListener("click", () => {
+    for (const input of control.querySelectorAll('input[name="download-item"]')) input.checked = false;
+    selectAll?.focus();
+    updateSelection();
   });
   control.addEventListener("workspace-items-changed", updateSelection);
   button.addEventListener("click", async () => {

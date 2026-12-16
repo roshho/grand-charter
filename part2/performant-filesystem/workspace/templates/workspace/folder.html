@@ -2,20 +2,19 @@
 {% load static %}
 {% block title %}{{ view_title }}{% endblock %}
 {% block content %}
+{% if breadcrumbs or root_drop_id %}
 <nav aria-label="Breadcrumb" class="breadcrumbs">
-  <a href="/"{% if root_drop_id %} data-move-destination="{{ root_drop_id }}"{% endif %}>Workspace</a>
-  {% for crumb in breadcrumbs %}<span>/</span><a href="/?folder={{ crumb.id }}"{% if crumb.id in breadcrumb_drop_ids %} data-move-destination="{{ crumb.id }}"{% endif %}>{{ crumb.name }}</a>{% endfor %}
+  <a href="/"{% if root_drop_id %} data-move-destination="{{ root_drop_id }}"{% endif %}>Files</a>
+  {% for crumb in breadcrumbs %}<span aria-hidden="true">/</span>{% if crumb.id == folder.id %}<span aria-current="page">{{ crumb.name }}</span>{% else %}<a href="/?folder={{ crumb.id }}"{% if crumb.id in breadcrumb_drop_ids %} data-move-destination="{{ crumb.id }}"{% endif %}>{{ crumb.name }}</a>{% endif %}{% endfor %}
 </nav>
+{% endif %}
 <header class="folder-heading">
 <h1>{{ view_title }}</h1>
 <div class="toolbar">
 {% if can_write and not search_form %}
-<form data-create-folder="{{ folder.id }}" class="toolbar" hidden>
-  {% csrf_token %}
-  <label>Folder name <input name="name" maxlength="240" required></label>
-  <button class="primary">Create folder</button>
-</form>
-<button class="primary" data-new-folder>New folder</button>
+<button type="button" data-new-folder>New folder</button>
+<button type="button" data-upload-choose-folder>Upload folder</button>
+<button type="button" class="primary" data-upload-choose-files><span aria-hidden="true">↑</span> Upload files</button>
 {% endif %}
 {% if folder and request.user.is_superuser %}
 <a class="button" href="{% url 'guest-admin' folder.id %}">Share folder</a>
@@ -23,12 +22,27 @@
 {% endif %}
 </div>
 </header>
+{% if can_write and not search_form %}
+<dialog data-folder-dialog aria-labelledby="new-folder-title">
+  <form data-create-folder="{{ folder.id }}">
+    {% csrf_token %}
+    <h2 id="new-folder-title">New folder</h2>
+    <label for="folder-name">Folder name</label>
+    <input id="folder-name" name="name" maxlength="240" required autofocus>
+    <p data-folder-error class="danger" role="status"></p>
+    <div class="toolbar dialog-actions">
+      <button type="button" data-cancel-folder>Cancel</button>
+      <button type="submit" class="primary">Create folder</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}
 {% include 'workspace/folder_search.html' %}
 <p data-workspace-status role="status"></p>
 {% if can_write and not search_form %}{% include 'workspace/uploads.html' %}{% endif %}
 {% if move_shortcuts %}
-<nav class="toolbar" aria-label="Workspace folders">
-  <span class="meta">Workspace folders</span>
+<nav class="toolbar folder-shortcuts" aria-label="Workspace folders">
+  <span class="meta">Move to</span>
   {% for destination in move_shortcuts %}
   <a class="button" href="/?folder={{ destination.id }}" data-move-destination="{{ destination.id }}">{{ destination.name }}</a>
   {% endfor %}
@@ -41,9 +55,11 @@
   {% endif %}
   {% if items or matches %}
   <div class="toolbar table-tools">
+    <span class="meta" data-selection-summary role="status"></span>
+    <button type="button" class="quiet" data-clear-selection hidden>Clear selection</button>
     <button type="button" data-download-selected disabled>Download selected</button>
     <span data-download-status aria-live="polite"></span>
-    {% if can_write and writable_ids %}<span class="meta">Drag an item onto a writable folder to move it.</span>{% endif %}
+    {% if can_write and writable_ids %}<span class="meta drag-hint">Drag an item onto a writable folder to move it.</span>{% endif %}
   </div>
   {% endif %}
   <div class="panel table-panel">
@@ -96,7 +112,7 @@
 <nav aria-label="{% if search_form %}Search result pages{% else %}Folder pages{% endif %}" class="toolbar">
   {% if page.previous %}<a class="button" href="{% querystring cursor=page.previous focus=None %}">Previous</a>{% endif %}
   {% if page.next %}<a class="button" href="{% querystring cursor=page.next focus=None %}">Next</a>{% endif %}
-  {% if request.GET.cursor and not page.items %}<a href="{% querystring cursor=None focus=None %}">First page</a>{% endif %}
+  {% if request.GET.cursor and not page.items %}<a class="button" href="{% querystring cursor=None focus=None %}">First page</a>{% endif %}
 </nav>
 {% endif %}
 {% include 'workspace/preview_dialog.html' %}

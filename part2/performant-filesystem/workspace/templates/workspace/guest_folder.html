@@ -21,11 +21,13 @@
   {% endif %}
 </header>
 
-<form class="folder-search panel" method="get" role="search">
+<form class="folder-search" method="get" role="search">
   <div class="search-bar">
-    <label class="sr-only" for="guest-q">Find shared files and folders</label>
-    <input id="guest-q" type="search" name="q" value="{{ query }}" maxlength="256" placeholder="Search this folder and its subfolders by name">
-    <button class="primary" type="submit">Search</button>
+    <div class="search-field">
+      <label class="sr-only" for="guest-q">Find shared files and folders</label>
+      <input id="guest-q" type="search" name="q" value="{{ query }}" maxlength="256" placeholder="Search this shared folder">
+    </div>
+    <button type="submit">Search</button>
     {% if query %}<a class="button" href="{% url 'guest-item' token item.pk %}">Clear</a>{% endif %}
   </div>
 </form>
@@ -34,6 +36,8 @@
   {% if query %}<h2 class="list-heading">Search results</h2>{% endif %}
   {% if items %}
   <div class="toolbar table-tools">
+    <span class="meta" data-selection-summary role="status"></span>
+    <button type="button" class="quiet" data-clear-selection hidden>Clear selection</button>
     <button type="button" data-download-selected disabled>Download selected</button>
     <span data-download-status role="status"></span>
   </div>

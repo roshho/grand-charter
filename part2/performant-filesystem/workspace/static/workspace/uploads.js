@@ -323,8 +323,8 @@
 
   const files = panel.querySelector("[data-upload-files]");
   const folders = panel.querySelector("[data-upload-folder]");
-  panel.querySelector("[data-upload-choose-files]").addEventListener("click", () => files.click());
-  panel.querySelector("[data-upload-choose-folder]").addEventListener("click", () => {
+  document.querySelector("[data-upload-choose-files]").addEventListener("click", () => files.click());
+  document.querySelector("[data-upload-choose-folder]").addEventListener("click", () => {
     if (!window.showDirectoryPicker) {
       // shortcut: the legacy picker lists files only, use the Chrome directory picker for empty folders.
       folders.click();
@@ -350,10 +350,15 @@
     if (!event.dataTransfer?.types.includes("Files")) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
+    panel.classList.add("upload-active");
+  });
+  document.addEventListener("dragleave", (event) => {
+    if (!event.relatedTarget) panel.classList.remove("upload-active");
   });
   document.addEventListener("drop", (event) => {
     if (!event.dataTransfer?.types.includes("Files")) return;
     event.preventDefault();
+    panel.classList.remove("upload-active");
     const items = Array.from(event.dataTransfer.items, (item) => ({
       entry: item.webkitGetAsEntry?.(), file: item.getAsFile?.(),
     }));
