@@ -12,8 +12,9 @@ from werkzeug.exceptions import BadRequest, NotFound, RequestEntityTooLarge
 from .catalog.cache import CatalogCache
 from .catalog.extract import extract_schema, sample_interfaces
 from .catalog.relationships import profile_relationships, suggest_joins
+from .catalog.table_cleanup import scan_table_cleanup
 from .common import CapacityError, InputError, json_bytes
-from .gateway import explain_schema, generate_sql, model_available
+from .gateway import explain_schema, generate_sql, model_available, propose_table_cleanup
 from .query.execute import run_select
 
 APP_DIR = Path(__file__).resolve().parents[1]
@@ -44,6 +45,8 @@ HANDLERS = {
         body.get("connection"), **({"scope": body["scope"]} if "scope" in body else {})),
     "join-suggestions": lambda body: suggest_joins(body.get("connection"), body.get("source"), body.get("schema", "")),
     "relationship-profile": lambda body: profile_relationships(body.get("connection"), body.get("focus")),
+    "table-cleanup": lambda body: scan_table_cleanup(body.get("connection"), body.get("schema", ""), body.get("offset", 0)),
+    "cleanup-proposal": lambda body: propose_table_cleanup(body.get("kind"), body.get("candidate")),
     "generate": lambda body: generate_sql(body.get("question"), body.get("metadata")),
     "explain": lambda body: explain_schema(body.get("metadata")),
     "query": lambda body: run_select(body.get("connection"), body.get("sql")),
@@ -73,6 +76,8 @@ def error_message(error, route):
         return "The model request failed. Check network access and try again."
     if route == "explain":
         return "The AI guide could not generate an explanation. Check the gateway configuration and try again."
+    if route == "cleanup-proposal":
+        return "The AI cleanup proposal failed. Check the gateway configuration and try again."
     return "The database request failed. Check the URL, network access, and TLS certificate."
 
 

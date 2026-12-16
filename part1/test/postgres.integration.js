@@ -35,6 +35,11 @@ test('the explorer serves the frontend and reads a real PostgreSQL fixture', { t
   const explain = await post('explain', { metadata: { relations: [{ id: 0, name: 'projects' }] } });
   assert.equal(explain.status, 400);
   assert.match((await explain.json()).error, /Set AI_GATEWAY_API_KEY/);
+  const proposal = await post('cleanup-proposal', {
+    kind: 'removal', candidate: { objects: [{ schema: 'isolated_fixture', name: 'notes' }] }
+  });
+  assert.equal(proposal.status, 400);
+  assert.match((await proposal.json()).error, /Set AI_GATEWAY_API_KEY/);
   const schema = await post('schema');
   const { snapshot, databases, error } = await schema.json();
   assert.equal(schema.status, 200, error);
@@ -185,6 +190,64 @@ test('the explorer serves the frontend and reads a real PostgreSQL fixture', { t
       'patient_fixture.patient_summary (view)', 'patient_fixture.patient_summary.status (column)',
       'patient_fixture.patients.status (column)', 'patient_fixture.ready_patients (view)'
     ]);
+  });
+
+  await t.test('verify empty tables live and report matching definitions as merge candidates', async () => {
+    const schema = 'cleanup_fixture';
+    const writer = new pg.Client({ connectionString: connection });
+    await writer.connect();
+    try {
+      await writer.query(`
+        CREATE SCHEMA cleanup_fixture;
+        CREATE TABLE cleanup_fixture."Empty Notes" (id integer PRIMARY KEY, note text NOT NULL);
+        CREATE TABLE cleanup_fixture.current_notes (note text NOT NULL, id integer PRIMARY KEY);
+        INSERT INTO cleanup_fixture.current_notes VALUES ('cleanup-test-row-value', 1);
+        CREATE TABLE cleanup_fixture.different_notes (id integer PRIMARY KEY, note text);
+        CREATE TABLE cleanup_fixture.linked (id integer PRIMARY KEY);
+        CREATE TABLE public.cleanup_test_fk (id integer REFERENCES cleanup_fixture.linked);
+        CREATE TABLE cleanup_fixture.source (id integer REFERENCES cleanup_fixture.linked);
+        CREATE TABLE cleanup_fixture.projected (id integer);
+        CREATE VIEW public.cleanup_test_view AS SELECT id FROM cleanup_fixture.projected;
+        CREATE TABLE cleanup_fixture.partitioned (id integer) PARTITION BY RANGE (id);
+        CREATE TABLE cleanup_fixture.partition_1 PARTITION OF cleanup_fixture.partitioned FOR VALUES FROM (0) TO (100);
+        CREATE TABLE cleanup_fixture.denied (id integer);
+        CREATE TABLE cleanup_fixture.filtered (id integer);
+        INSERT INTO cleanup_fixture.filtered VALUES (1);
+        ALTER TABLE cleanup_fixture.filtered ENABLE ROW LEVEL SECURITY;
+        GRANT USAGE ON SCHEMA cleanup_fixture TO charter_graph_reader;
+        GRANT SELECT ON cleanup_fixture.filtered, cleanup_fixture."Empty Notes" TO charter_graph_reader;
+      `);
+      const response = await post('table-cleanup', { schema });
+      const result = await response.json();
+      assert.equal(response.status, 200, result.error);
+      assert.deepEqual(result.empty.map(table => table.name), ['Empty Notes', 'denied', 'different_notes']);
+      assert.equal(result.unavailable, 0);
+      assert.equal(result.nextOffset, null);
+      assert.deepEqual(result.merges.map(group => group.objects.map(table => table.name)), [['Empty Notes', 'current_notes']]);
+      assert.ok(!JSON.stringify(result).includes('cleanup-test-row-value'));
+
+      const restricted = new URL(connection);
+      restricted.username = 'charter_graph_reader';
+      restricted.password = 'graph_fixture_reader';
+      const partial = await (await post('table-cleanup', { schema, connection: restricted.href })).json();
+      assert.deepEqual(partial.empty.map(table => table.name), ['Empty Notes']);
+      assert.equal(partial.unavailable, 4);
+
+      await writer.query('INSERT INTO cleanup_fixture."Empty Notes" VALUES (1, \'now populated\')');
+      const rescanned = await (await post('table-cleanup', { schema })).json();
+      assert.ok(!rescanned.empty.some(table => table.name === 'Empty Notes'));
+
+      const first = await (await post('table-cleanup', { schema: 'large_fixture' })).json();
+      assert.equal(first.checked, 25);
+      assert.equal(first.nextOffset, 25);
+      const second = await (await post('table-cleanup', { schema: 'large_fixture', offset: first.nextOffset })).json();
+      const names = new Set(first.empty.map(table => table.name));
+      assert.equal(second.empty.length, 25);
+      assert.ok(second.empty.every(table => !names.has(table.name)));
+    } finally {
+      await writer.query('DROP TABLE IF EXISTS public.cleanup_test_fk; DROP VIEW IF EXISTS public.cleanup_test_view; DROP SCHEMA IF EXISTS cleanup_fixture CASCADE');
+      await writer.end();
+    }
   });
 
   await t.test('suggest only plausible unique-key joins and return aggregate evidence', async () => {
