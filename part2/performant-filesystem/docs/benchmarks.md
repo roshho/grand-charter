@@ -1,6 +1,15 @@
 # Workspace benchmarks
 
-Run the workload from `part2/performant-filesystem` with the Compose stack running. The script uses the seeded demo accounts and Python’s standard library.
+On Linux with systemd, run the benchmark in a disposable local stack. Run `make setup` from the repository root first and install the PostgreSQL server binaries and `curl`. The launcher uses `pg_config --bindir` to locate PostgreSQL. Set `PG_BIN` to the server's `bin` directory if needed. Run these commands from `part2/performant-filesystem`.
+
+```sh
+bash scripts/run-local-stress.sh
+bash scripts/run-local-stress.sh --multi-user --compare-pages
+```
+
+With no arguments the launcher runs the small workload. The web server uses an available loopback port. PostgreSQL, the web server, the indexer, and the workload share a systemd scope with a 1.5 GiB soft limit and a 2.5 GiB hard limit. The launcher keeps uploads, the database, and logs on disk under `$HOME/.t3/scratch`, then stops the services and removes the run directory on exit. Save the JSON from standard output if you need to keep the results.
+
+To benchmark against an existing Compose stack, run the workload directly. The script uses the seeded demo accounts and Python’s standard library.
 
 ```sh
 python3 scripts/stress.py --small
